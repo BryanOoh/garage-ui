@@ -1,7 +1,7 @@
 "use client";
 // Sankey · MIT License · (c) 2026 Bryan Oh · https://ui.bryangarage.dev/components/sankey
 
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 
 /** One flow: from a node, to a node, how much. With limit, its tooltip and the sentence say how far over or under it is. */
 export type Flow = { from: string; to: string; value: number; limit?: number };
@@ -158,6 +158,8 @@ const NODE_W = 8;
 const PAD = 6;
 const LINE = 16;
 const GAP = 8;
+// the 1px gap drawn around every band would swallow a thinner one, so no band draws under 2px
+const MIN_BAND = 2;
 const CHIP = 4;
 
 /** Cuts text with an ellipsis until it fits maxW. */
@@ -181,8 +183,8 @@ function ribbon(x0: number, x1: number, y0: number, y1: number, h: number): stri
  * than let two labels touch. A label that won't fit beside its value on one
  * line puts the value under the name. Flows must be clean.
  */
-export function layout(opts: { flows: readonly Flow[]; width: number; height: number; measure: Measure; format: Format }) {
-  const { flows, width: W, measure, format } = opts;
+export function layout(opts: { flows: readonly Flow[]; width: number; height: number; gap?: number; measure: Measure; format: Format }) {
+  const { flows, width: W, measure, format, gap = GAP } = opts;
   const s = structure(flows);
   if (!s.cols || W <= 0) return { nodes: [] as LaidNode[], links: [] as LaidLink[], cols: 0, height: 0 };
   const last = s.cols - 1;
@@ -191,7 +193,8 @@ export function layout(opts: { flows: readonly Flow[]; width: number; height: nu
   const tail = s.nodes.filter((n) => n.col === last);
   const cap = W * 0.4;
   const wide = Math.max(...tail.map(one));
-  const lastW = Math.min(cap, wide <= cap ? wide : Math.max(...tail.map(two)));
+  // under 520px the last column stacks name over value, so the columns before it keep room for their names
+  const lastW = Math.min(cap, wide <= cap && W >= 520 ? wide : Math.max(...tail.map(two)));
   const span = Math.max(0, W - NODE_W - PAD - lastW - CHIP);
   const colX = (c: number) => (last ? (c * span) / last : 0);
 
@@ -200,10 +203,13 @@ export function layout(opts: { flows: readonly Flow[]; width: number; height: nu
     ...Array.from({ length: s.cols }, (_, c) => {
       const col = s.nodes.filter((n) => n.col === c);
       const sum = col.reduce((a, n) => a + n.value, 0);
-      return Math.max(1, H - (col.length - 1) * GAP) / sum;
+      return Math.max(1, H - (col.length - 1) * gap) / sum;
     }),
   );
 
+  const band = (v: number) => Math.max(MIN_BAND, v * k);
+  const thick = (name: string) =>
+    Math.max(...(["from", "to"] as const).map((e) => flows.filter((f) => f[e] === name).reduce((a, f) => a + band(f.value), 0)));
   const nodes: LaidNode[] = [];
   const placed = new Map<string, LaidNode>();
   let height = 0;
@@ -215,13 +221,13 @@ export function layout(opts: { flows: readonly Flow[]; width: number; height: nu
       const text = format(n.value);
       const lines = one(n) <= room ? [n.name] : [fit(n.name, room, measure, true), fit(text, room, measure)];
       const lw = lines.length === 1 ? one(n) : Math.max(measure(lines[0], true), measure(lines[1]));
-      const h = n.value * k;
+      const h = thick(n.name);
       return { n, text, lines, lw, h, slot: Math.max(h, lines.length * LINE) };
     });
     // Stacked from the top, then each node slides toward the middle of what flows into it,
     // keeping its order and its gap, so a band rarely has to climb across a column.
     const tops: number[] = [];
-    col.forEach((_, i) => tops.push(i ? tops[i - 1] + col[i - 1].slot + GAP : 0));
+    col.forEach((_, i) => tops.push(i ? tops[i - 1] + col[i - 1].slot + gap : 0));
     const packed = col.length ? tops[col.length - 1] + col[col.length - 1].slot : 0;
     const bound = Math.max(height, packed);
     if (c > 0) {
@@ -229,9 +235,9 @@ export function layout(opts: { flows: readonly Flow[]; width: number; height: nu
         const ins = flows.filter((f) => f.to === m.n.name);
         const sum = ins.reduce((a, f) => a + f.value, 0);
         const mid = ins.reduce((a, f) => a + f.value * (placed.get(f.from)!.y + placed.get(f.from)!.h / 2), 0) / sum;
-        tops[i] = Math.max(i ? tops[i - 1] + col[i - 1].slot + GAP : 0, mid - m.slot / 2);
+        tops[i] = Math.max(i ? tops[i - 1] + col[i - 1].slot + gap : 0, mid - m.slot / 2);
       });
-      for (let i = col.length - 1; i >= 0; i--) tops[i] = Math.min(tops[i], i === col.length - 1 ? bound - col[i].slot : tops[i + 1] - GAP - col[i].slot);
+      for (let i = col.length - 1; i >= 0; i--) tops[i] = Math.min(tops[i], i === col.length - 1 ? bound - col[i].slot : tops[i + 1] - gap - col[i].slot);
     }
     col.forEach((m, i) => {
       const lh = m.lines.length * LINE;
@@ -245,7 +251,7 @@ export function layout(opts: { flows: readonly Flow[]; width: number; height: nu
   const at = new Map(nodes.map((n) => [n.name, n]));
   const outAt = new Map<string, number>();
   const inAt = new Map<string, number>();
-  const links: LaidLink[] = flows.map((f, i) => ({ ...f, i, h: f.value * k, over: f.limit != null && f.value > f.limit, sy: 0, ty: 0, x0: 0, x1: 0, d: "" }));
+  const links: LaidLink[] = flows.map((f, i) => ({ ...f, i, h: band(f.value), over: f.limit != null && f.value > f.limit, sy: 0, ty: 0, x0: 0, x1: 0, d: "" }));
   // bands leave a node in the order of where they land, and land in the order of where they left
   const byTarget = [...links].sort((a, b) => at.get(a.to)!.y - at.get(b.to)!.y || a.i - b.i);
   for (const l of byTarget) {
@@ -350,17 +356,49 @@ function measureIn(family: string): Measure {
   };
 }
 
+/** Whether a flow runs between two neighbours of the chain, in its direction. */
+/** The flows on every way through a node or a band: all that led into it and all that came out of it, followed to both edges. */
+export function traced(flows: readonly Flow[], at: { node: string } | { from: string; to: string } | null): Set<Flow> {
+  const out = new Set<Flow>();
+  if (!at) return out;
+  const walk = (name: string, back: boolean) => {
+    for (const f of flows) {
+      if ((back ? f.to : f.from) !== name || out.has(f)) continue;
+      out.add(f);
+      walk(back ? f.from : f.to, back);
+    }
+  };
+  if ("node" in at) {
+    walk(at.node, true);
+    walk(at.node, false);
+  } else {
+    flows.filter((f) => f.from === at.from && f.to === at.to).forEach((f) => out.add(f));
+    walk(at.from, true);
+    walk(at.to, false);
+  }
+  return out;
+}
+
+export function onPath(path: readonly string[] | undefined) {
+  const next = new Map((path ?? []).slice(0, -1).map((n, i) => [n, path![i + 1]]));
+  return (f: Flow) => next.get(f.from) === f.to;
+}
+
 export type SankeyProps = {
   /** One flow each: from, to, value, and an optional limit. Columns come from the flows; nodes keep the order they first appear. */
   data: readonly Flow[];
   /** The node, or nodes, the question was about: every band into and out of it is drawn in the accent. */
   highlight?: string | readonly string[];
+  /** A chain of nodes, first to last, to draw as one line in the accent: the bands between neighbours light up, and the nodes on it. Use it when the question follows people step by step. */
+  path?: readonly string[];
   /** Number format for node values, flows and limits. */
   format?: Format;
   /** Your own words: tooltip lines and the screen-reader sentence. */
   labels?: Partial<SankeyLabels>;
   /** Height the bands are scaled to. Columns with many small nodes can grow past it, so labels never touch. */
   height?: number;
+  /** Space between the nodes in a column, in px. Raise it with height to spread the chart out without thicker bands. */
+  gap?: number;
   className?: string;
   /** Change it to play the entrance again. */
   replayKey?: number;
@@ -368,7 +406,7 @@ export type SankeyProps = {
 
 const NONE: Flow[] = [];
 
-export function Sankey({ data = NONE, highlight, format, labels, height = 280, className, replayKey = 0 }: SankeyProps) {
+export function Sankey({ data = NONE, highlight, path, format, labels, height = 280, gap, className, replayKey = 0 }: SankeyProps) {
   const t = labels ? { ...SANKEY_LABELS, ...labels } : SANKEY_LABELS;
   const fmt = format ?? plain;
   const wrap = useRef<HTMLDivElement>(null);
@@ -378,6 +416,8 @@ export function Sankey({ data = NONE, highlight, format, labels, height = 280, c
   const [run, setRun] = useState(0);
   const [active, setActive] = useState<number | null>(null);
   const [byKey, setByKey] = useState(false);
+  const [node, setNode] = useState<string | null>(null);
+  const gid = useId().replace(/:/g, "");
 
   useEffect(() => {
     const el = wrap.current;
@@ -411,10 +451,25 @@ export function Sankey({ data = NONE, highlight, format, labels, height = 280, c
   }, [replayKey]);
 
   const flows = clean(data);
-  const lay = w > 0 ? layout({ flows, width: w, height, measure: measureIn(family), format: fmt }) : null;
+  const lay = w > 0 ? layout({ flows, width: w, height, gap, measure: measureIn(family), format: fmt }) : null;
   const marked = asList(highlight);
-  const isHl = (l: Flow) => marked.includes(l.from) || marked.includes(l.to);
+  const along = onPath(path);
+  const isHl = (l: Flow) => marked.includes(l.from) || marked.includes(l.to) || along(l);
+  const onWay = (name: string) => marked.includes(name) || !!path?.includes(name);
+  // the path fades along its length: faint where it starts, the accent halfway, strongest where it ends
+  const shade = (name: string) => {
+    const t = path!.indexOf(name) / Math.max(1, path!.length - 1);
+    return t <= 0.5
+      ? `color-mix(in oklab, var(--snk-path-start), var(--snk-path) ${Math.round(t * 200)}%)`
+      : `color-mix(in oklab, var(--snk-path), var(--snk-path-end) ${Math.round((t - 0.5) * 200)}%)`;
+  };
   const cur = lay && active != null ? lay.links[active] ?? null : null;
+  // a read band or a hovered node lights every way through it, edge to edge, and the rest steps back
+  const way = traced(lay?.links ?? NONE, cur ?? (node ? { node } : null));
+  const lit = (l: Flow) => way.has(l);
+  const ends = new Set([...way].flatMap((l) => [l.from, l.to]));
+  const end = (name: string) => (ends.has(name) ? " snk-end" : "");
+  const hoverNode = (name: string | null) => (e: PointerEvent) => e.pointerType === "mouse" && setNode(name);
   // the tooltip is placed by its real size: measured after each render, before paint
   const tipRef = useRef<HTMLDivElement>(null);
   const [tipSize, setTipSize] = useState({ w: 160, h: 72 });
@@ -467,13 +522,27 @@ export function Sankey({ data = NONE, highlight, format, labels, height = 280, c
           width={w}
           height={lay.height}
           aria-hidden="true"
-          className={cur ? "snk-some" : undefined}
-          onPointerLeave={(e) => e.pointerType === "mouse" && setActive(null)}
+          className={cur || node ? "snk-some" : undefined}
+          onPointerLeave={(e) => {
+            if (e.pointerType !== "mouse") return;
+            setActive(null);
+            setNode(null);
+          }}
         >
+          {path && path.length > 1 && (
+            <defs>
+              {lay.links.filter(along).map((l) => (
+                <linearGradient key={l.i} id={`${gid}-${l.i}`} gradientUnits="userSpaceOnUse" x1={l.x0} x2={l.x1} y1={0} y2={0}>
+                  <stop offset="0" style={{ stopColor: shade(l.from) }} />
+                  <stop offset="1" style={{ stopColor: shade(l.to) }} />
+                </linearGradient>
+              ))}
+            </defs>
+          )}
           {lay.links.map((l) => (
             <g
               key={l.i}
-              className={`snk-link${isHl(l) ? " snk-hl" : ""}${l.i === active ? " snk-on" : ""}`}
+              className={`snk-link${isHl(l) ? " snk-hl" : ""}${lit(l) ? " snk-on" : ""}`}
               // a mouse reads a band by hovering; a finger has no hover, so a tap opens it and a second tap closes it
               onPointerEnter={(e) => {
                 if (e.pointerType !== "mouse") return;
@@ -486,17 +555,17 @@ export function Sankey({ data = NONE, highlight, format, labels, height = 280, c
                 setActive(l.i === active ? null : l.i);
               }}
             >
-              <path className="snk-band" d={l.d} />
+              <path className="snk-band" d={l.d} style={along(l) ? { fill: `url(#${gid}-${l.i})` } : undefined} />
             </g>
           ))}
           {lay.nodes.map((n) => (
-            <rect key={n.name} className={`snk-node${marked.includes(n.name) ? " snk-hl" : ""}`} x={n.x} y={n.y} width={NODE_W} height={Math.max(1, n.h)} rx={2} />
+            <rect key={n.name} onPointerEnter={hoverNode(n.name)} onPointerLeave={hoverNode(null)} className={`snk-node${onWay(n.name) ? " snk-hl" : ""}${end(n.name)}`} style={path?.includes(n.name) ? { fill: shade(n.name) } : undefined} x={n.x} y={n.y} width={NODE_W} height={Math.max(1, n.h)} rx={2} />
           ))}
           {lay.nodes.map((n) => (
-            <rect key={`c${n.name}`} className="snk-chip" x={n.lx - CHIP} y={n.ly} width={n.lw + 2 * CHIP} height={n.lines.length * LINE} rx={4} />
+            <rect key={`c${n.name}`} onPointerEnter={hoverNode(n.name)} onPointerLeave={hoverNode(null)} className="snk-chip" x={n.lx - CHIP} y={n.ly} width={n.lw + 2 * CHIP} height={n.lines.length * LINE} rx={4} />
           ))}
           {lay.nodes.map((n) => (
-            <text key={n.name} x={n.lx} y={n.ly + 12} className={marked.includes(n.name) ? "snk-hl" : undefined}>
+            <text key={n.name} onPointerEnter={hoverNode(n.name)} onPointerLeave={hoverNode(null)} x={n.lx} y={n.ly + 12} className={`${marked.includes(n.name) ? "snk-hl" : ""}${end(n.name)}` || undefined}>
               <tspan className="snk-name">{n.lines[0]}</tspan>
               {n.lines.length === 1 ? (
                 <tspan className="snk-val"> {n.text}</tspan>
@@ -526,12 +595,18 @@ export function Sankey({ data = NONE, highlight, format, labels, height = 280, c
 // the question was about. No red: the part past a limit is a few percent of the
 // whole and would draw as a hairline, so the tooltip says it instead. Bands are solid: translucent gray and blue land too
 // close to tell apart. Checked for colour-blind separation in both modes.
+// A path is one blue in three steps: faint where it starts, the accent halfway,
+// strongest where it ends, and each band fades from its start node to its end node.
+// Every step stays far enough from the gray to tell apart (normal vision ΔE 15+),
+// so the start is a saturated light blue, not a pale one. The dark end step is
+// lighter than the accent on purpose: it is the strongest on a dark surface.
 // Defaults sit in :where() so any class on the chart (className) can set the
 // variables; snk-dark, or a shadcn-style .dark ancestor, switches the preset.
 // --snk-surface is the gap between bands and the chip behind labels: set it to your background.
 export const SANKEY_CSS = `
 :where(.snk,.snk-theme){
   --snk-band:#aeb3ba;--snk-highlight:#5b8cf0;--snk-node:#4b5563;--snk-node-highlight:#2563eb;--snk-surface:#ffffff;
+  --snk-path-start:#699bff;--snk-path:#5b8cf0;--snk-path-end:#3b5b9c;
   --snk-text:#374151;--snk-text-muted:#6b7280;--snk-text-strong:#111827;--snk-tip-bg:#111827;--snk-tip-text:#f9fafb;
 }
 .snk{position:relative;font-size:12px;line-height:16px;color:var(--snk-text);outline:2px solid transparent;outline-offset:2px;-webkit-tap-highlight-color:transparent}
@@ -543,8 +618,13 @@ export const SANKEY_CSS = `
 .snk .snk-hl .snk-name,.snk text.snk-hl .snk-name{font-weight:600;fill:var(--snk-text-strong)}
 .snk-band{fill:var(--snk-band);stroke:var(--snk-surface);stroke-width:1px;transition:fill .2s ease}
 .snk-hl .snk-band{fill:var(--snk-highlight)}
-.snk-link{transition:opacity .15s ease}
-.snk-some .snk-link:not(.snk-on){opacity:.35}
+.snk-link,.snk text,.snk-node{transition:opacity .15s ease}
+.snk-some .snk-link:not(.snk-on){opacity:.15}
+.snk-some text:not(.snk-end){opacity:.4}
+.snk-some .snk-node:not(.snk-end){opacity:.35}
+.snk-some .snk-on .snk-band{fill:var(--snk-highlight)}
+.snk-some .snk-node.snk-end{fill:var(--snk-node-highlight)}
+.snk text.snk-end .snk-name{font-weight:600;fill:var(--snk-text-strong)}
 .snk-node{fill:var(--snk-node)}
 .snk-node.snk-hl{fill:var(--snk-node-highlight)}
 .snk-wait svg{clip-path:inset(0 100% 0 0)}
@@ -564,6 +644,7 @@ export const SANKEY_CSS = `
 .snk-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 :where(.snk-dark .snk,.snk.snk-dark,.snk-dark .snk-theme,.snk-theme.snk-dark,.dark .snk,.dark .snk-theme){
   --snk-band:#5b616c;--snk-highlight:#4f8ff7;--snk-node:#9ca3af;--snk-node-highlight:#4f8ff7;--snk-surface:#1a1b1e;
+  --snk-path-start:#4a7be6;--snk-path:#4f8ff7;--snk-path-end:#9ec1fb;
   --snk-text:#d1d5db;--snk-text-muted:#9ca3af;--snk-text-strong:#f9fafb;--snk-tip-bg:#f9fafb;--snk-tip-text:#111827;
 }
 `;

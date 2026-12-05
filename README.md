@@ -1,6 +1,6 @@
 <p align="center">
   <a href="https://ui.bryangarage.dev">
-    <img src=".github/assets/garage-ui.png" width="100%" alt="Garage UI: React components built for your AI agents. Under the headline, a mock AI answer with a box plot in it.">
+    <img src=".github/assets/garage-ui.png" width="100%" alt="Garage UI: React charts built for your AI agents. Under the headline, a mock AI answer with a sankey of where new sign-ups went.">
   </a>
 </p>
 
@@ -24,7 +24,7 @@
   <a href="https://bryangarage.dev"><b>Bryan Oh</b></a>
 </p>
 
-**React components built for your AI agents.** When a tool returns numbers, the answer shows a
+**React charts built for your AI agents.** When a tool returns numbers, the answer shows a
 chart that says what the numbers mean: the value you asked about in the accent,
 the limit it is near, the gap drawn and named.
 

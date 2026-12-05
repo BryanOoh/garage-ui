@@ -605,9 +605,9 @@ export function Sankey({ data = NONE, highlight, path, format, labels, height = 
 // --snk-surface is the gap between bands and the chip behind labels: set it to your background.
 export const SANKEY_CSS = `
 :where(.snk,.snk-theme){
-  --snk-band:#aeb3ba;--snk-highlight:#5b8cf0;--snk-node:#4b5563;--snk-node-highlight:#2563eb;--snk-surface:#ffffff;
+  --snk-band:#aeb3ba;--snk-highlight:color-mix(in srgb,var(--garage-accent,#2563eb) 75%,#fff);--snk-node:#4b5563;--snk-node-highlight:var(--garage-accent,#2563eb);--snk-surface:var(--garage-surface,#ffffff);
   --snk-path-start:#699bff;--snk-path:#5b8cf0;--snk-path-end:#3b5b9c;
-  --snk-text:#374151;--snk-text-muted:#6b7280;--snk-text-strong:#111827;--snk-tip-bg:#111827;--snk-tip-text:#f9fafb;
+  --snk-text:var(--garage-text,#374151);--snk-text-muted:var(--garage-text-muted,#6b7280);--snk-text-strong:var(--garage-text-strong,#111827);--snk-tip-bg:var(--garage-tip-bg,#111827);--snk-tip-text:var(--garage-tip-text,#f9fafb);
 }
 .snk{position:relative;font-size:12px;line-height:16px;color:var(--snk-text);outline:2px solid transparent;outline-offset:2px;-webkit-tap-highlight-color:transparent}
 .snk:focus-visible{box-shadow:0 0 0 2px var(--snk-node-highlight);border-radius:8px}
@@ -616,7 +616,7 @@ export const SANKEY_CSS = `
 .snk-chip{fill:var(--snk-surface)}
 .snk .snk-val{fill:var(--snk-text-muted)}
 .snk .snk-hl .snk-name,.snk text.snk-hl .snk-name{font-weight:600;fill:var(--snk-text-strong)}
-.snk-band{fill:var(--snk-band);stroke:var(--snk-surface);stroke-width:1px;transition:fill .2s ease}
+.snk-band{fill:var(--snk-band);stroke:var(--snk-surface);stroke-width:1px;transition:fill .15s ease}
 .snk-hl .snk-band{fill:var(--snk-highlight)}
 .snk-link,.snk text,.snk-node{transition:opacity .15s ease}
 .snk-some .snk-link:not(.snk-on){opacity:.15}
@@ -643,8 +643,13 @@ export const SANKEY_CSS = `
 .snk-tip small{font-size:12px;opacity:.75}
 .snk-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 :where(.snk-dark .snk,.snk.snk-dark,.snk-dark .snk-theme,.snk-theme.snk-dark,.dark .snk,.dark .snk-theme){
-  --snk-band:#5b616c;--snk-highlight:#4f8ff7;--snk-node:#9ca3af;--snk-node-highlight:#4f8ff7;--snk-surface:#1a1b1e;
+  --snk-band:#5b616c;--snk-highlight:var(--garage-accent-dark,#4f8ff7);--snk-node:#979da7;--snk-node-highlight:var(--garage-accent-dark,#4f8ff7);--snk-surface:var(--garage-surface-dark,#1a1b1e);
   --snk-path-start:#4a7be6;--snk-path:#4f8ff7;--snk-path-end:#9ec1fb;
-  --snk-text:#d1d5db;--snk-text-muted:#9ca3af;--snk-text-strong:#f9fafb;--snk-tip-bg:#f9fafb;--snk-tip-text:#111827;
+  --snk-text:var(--garage-text-dark,#d1d5db);--snk-text-muted:var(--garage-text-muted-dark,#9ca3af);--snk-text-strong:var(--garage-text-strong-dark,#f9fafb);--snk-tip-bg:var(--garage-tip-bg-dark,#f9fafb);--snk-tip-text:var(--garage-tip-text-dark,#111827);
+}
+@media (forced-colors:active){
+.snk,.snk-theme{--snk-band:GrayText!important;--snk-highlight:Highlight!important;--snk-node:CanvasText!important;--snk-node-highlight:Highlight!important;--snk-surface:Canvas!important;--snk-path-start:Highlight!important;--snk-path:Highlight!important;--snk-path-end:Highlight!important;--snk-text:CanvasText!important;--snk-text-muted:CanvasText!important;--snk-text-strong:CanvasText!important;--snk-tip-bg:Canvas!important;--snk-tip-text:CanvasText!important}
+.snk{forced-color-adjust:none}
+.snk-tip{outline:1px solid CanvasText}
 }
 `;

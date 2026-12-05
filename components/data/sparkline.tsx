@@ -266,12 +266,12 @@ export function Sparkline({ values, limit, domain, width = 4, format, x, active,
 export const SPARKLINE_CSS = `
 :where(.spk,.spk-theme){
   --spk-line:color-mix(in srgb,currentColor 55%,transparent);--spk-limit:color-mix(in srgb,currentColor 40%,transparent);
-  --spk-focus:#2563eb;--spk-over:#dc2626;
+  --spk-focus:var(--garage-accent,#2563eb);--spk-over:var(--garage-over,#dc2626);
   --spk-read:currentColor;--spk-crosshair:color-mix(in srgb,currentColor 45%,transparent);
 }
 .spk{display:inline-block;flex:none;width:auto;height:.75em;max-width:100%;vertical-align:baseline;overflow:visible;fill:none}
 .spk-line{stroke:var(--spk-line);stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;
-  animation:spk-draw .6s cubic-bezier(.65,0,.35,1) backwards}
+  animation:spk-draw .7s cubic-bezier(.65,0,.35,1) backwards}
 .spk-limit{stroke:var(--spk-limit);stroke-width:.75;stroke-dasharray:1.5 1.5}
 .spk-dot{fill:var(--spk-focus)}
 .spk-dot.spk-past{fill:var(--spk-over)}
@@ -283,11 +283,15 @@ export const SPARKLINE_CSS = `
 .spk-sr{position:absolute;width:.0625em;height:.0625em;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .spk-s-line{stop-color:var(--spk-line)}
 .spk-s-over{stop-color:var(--spk-over)}
-.spk-late{animation:spk-fade .3s ease .45s backwards}
+.spk-late{animation:spk-fade .35s ease .55s backwards}
 @keyframes spk-draw{from{stroke-dasharray:1 1;stroke-dashoffset:1}to{stroke-dasharray:1 1;stroke-dashoffset:0}}
 @keyframes spk-fade{from{opacity:0}}
 @media (prefers-reduced-motion:reduce){.spk-line,.spk-late{animation:none}}
 :where(.spk-dark .spk,.spk.spk-dark,.spk-dark .spk-theme,.spk-theme.spk-dark,.dark .spk,.dark .spk-theme){
-  --spk-focus:#4f8ff7;--spk-over:#ef4444;
+  --spk-focus:var(--garage-accent-dark,#4f8ff7);--spk-over:var(--garage-over-dark,#ef4444);
+}
+@media (forced-colors:active){
+.spk,.spk-theme{--spk-line:CanvasText!important;--spk-limit:CanvasText!important;--spk-focus:Highlight!important;--spk-over:LinkText!important;--spk-read:CanvasText!important;--spk-crosshair:CanvasText!important}
+.spk{forced-color-adjust:none}
 }
 `;

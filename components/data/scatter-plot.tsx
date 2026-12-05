@@ -679,10 +679,10 @@ export function ScatterPlot({ data, xName = "x", yName = "y", highlight, limit, 
 // --scp-surface is the ring around points: set it to your background.
 export const SCATTER_PLOT_CSS = `
 :where(.scp,.scp-theme){
-  --scp-grid:#eceef1;--scp-axis:#c4c8cf;--scp-dot:#6b7280;--scp-dot-opacity:.8;--scp-highlight:#2563eb;--scp-over:#dc2626;
-  --scp-trend:#4b5563;--scp-limit:#374151;--scp-crosshair:#9ca3af;--scp-surface:#ffffff;
-  --scp-text:#374151;--scp-text-muted:#6b7280;--scp-text-strong:#111827;
-  --scp-tip-bg:#111827;--scp-tip-text:#f9fafb;
+  --scp-grid:var(--garage-grid,#eceef1);--scp-axis:var(--garage-axis,#c4c8cf);--scp-dot:#6b7280;--scp-dot-opacity:.8;--scp-highlight:var(--garage-accent,#2563eb);--scp-over:var(--garage-over,#dc2626);
+  --scp-trend:#4b5563;--scp-limit:var(--garage-text,#374151);--scp-crosshair:#9ca3af;--scp-surface:var(--garage-surface,#ffffff);
+  --scp-text:var(--garage-text,#374151);--scp-text-muted:var(--garage-text-muted,#6b7280);--scp-text-strong:var(--garage-text-strong,#111827);
+  --scp-tip-bg:var(--garage-tip-bg,#111827);--scp-tip-text:var(--garage-tip-text,#f9fafb);
 }
 .scp{
   position:relative;font-size:12px;line-height:1;outline:2px solid transparent;outline-offset:2px;
@@ -699,7 +699,7 @@ export const SCATTER_PLOT_CSS = `
 .scp .scp-dot{fill-opacity:var(--scp-dot-opacity)}
 .scp .scp-mark{transform-box:fill-box;transform-origin:center}
 .scp-wait .scp-mark,.scp-wait .scp-late{opacity:0}
-.scp-play .scp-mark{animation:scp-pop .4s cubic-bezier(.2,.8,.3,1) both}
+.scp-play .scp-mark{animation:scp-pop .35s cubic-bezier(.22,1,.36,1) both}
 .scp-play .scp-late{animation:scp-fade .35s ease .65s both}
 @keyframes scp-pop{from{opacity:0;transform:scale(.4)}}
 @keyframes scp-fade{from{opacity:0}}
@@ -715,9 +715,15 @@ export const SCATTER_PLOT_CSS = `
 .scp .scp-pill rect{fill:var(--scp-tip-bg)}
 .scp .scp-pill text{fill:var(--scp-tip-text);font-weight:600}
 :where(.scp-dark .scp,.scp.scp-dark,.scp-dark .scp-theme,.scp-theme.scp-dark,.dark .scp,.dark .scp-theme){
-  --scp-grid:#26282c;--scp-axis:#4b5058;--scp-dot:#9ca3af;--scp-dot-opacity:.7;--scp-highlight:#4f8ff7;--scp-over:#ef4444;
-  --scp-trend:#c4c8cf;--scp-limit:#d1d5db;--scp-crosshair:#6b7280;--scp-surface:#1a1b1e;
-  --scp-text:#d1d5db;--scp-text-muted:#9ca3af;--scp-text-strong:#f9fafb;
-  --scp-tip-bg:#f9fafb;--scp-tip-text:#111827;
+  --scp-grid:var(--garage-grid-dark,#26282c);--scp-axis:var(--garage-axis-dark,#4b5058);--scp-dot:#9ca3af;--scp-dot-opacity:.7;--scp-highlight:var(--garage-accent-dark,#4f8ff7);--scp-over:var(--garage-over-dark,#ef4444);
+  --scp-trend:#c4c8cf;--scp-limit:var(--garage-text-dark,#d1d5db);--scp-crosshair:#6b7280;--scp-surface:var(--garage-surface-dark,#1a1b1e);
+  --scp-text:var(--garage-text-dark,#d1d5db);--scp-text-muted:var(--garage-text-muted-dark,#9ca3af);--scp-text-strong:var(--garage-text-strong-dark,#f9fafb);
+  --scp-tip-bg:var(--garage-tip-bg-dark,#f9fafb);--scp-tip-text:var(--garage-tip-text-dark,#111827);
+}
+@media (forced-colors:active){
+.scp,.scp-theme{--scp-grid:GrayText!important;--scp-axis:CanvasText!important;--scp-dot:CanvasText!important;--scp-highlight:Highlight!important;--scp-over:LinkText!important;--scp-trend:CanvasText!important;--scp-limit:CanvasText!important;--scp-crosshair:CanvasText!important;--scp-surface:Canvas!important;--scp-text:CanvasText!important;--scp-text-muted:CanvasText!important;--scp-text-strong:CanvasText!important;--scp-tip-bg:Canvas!important;--scp-tip-text:CanvasText!important}
+.scp{forced-color-adjust:none}
+.scp-tip{outline:1px solid CanvasText}
+.scp .scp-pill rect{stroke:CanvasText}
 }
 `;

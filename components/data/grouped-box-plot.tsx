@@ -289,7 +289,7 @@ const ENTRANCE_MS = 1400;
 /** Entrance timing in ms: each box grows out from its median, `row` after the one above; its dots
  *  start popping in `dots` after its box starts. Fewer rows step further apart. */
 export function entrance(groups: number) {
-  return { row: Math.min(80, 320 / Math.max(1, groups)), box: 450, dots: 200, total: ENTRANCE_MS };
+  return { row: Math.min(80, 320 / Math.max(1, groups)), box: 500, dots: 200, total: ENTRANCE_MS };
 }
 
 /** The chart's height. Standing up it is the same for any number of groups (counts add a line);
@@ -640,7 +640,6 @@ export function GroupedBoxPlot({
   };
 
   const gbp = ["gbp", phase === "wait" && !still ? "gbp-wait" : "", phase === "play" && !still ? "gbp-play" : "", className ?? ""].filter(Boolean).join(" ");
-  const roomFill = (r: (typeof rows)[number], on: boolean) => (r.room?.over ? "var(--_gbp-over)" : on ? "var(--_gbp-highlight)" : "var(--_gbp-text-strong)");
 
   return (
     <div
@@ -680,9 +679,9 @@ export function GroupedBoxPlot({
               <text key={i} data-measure={`count:${i}`}>{s}</text>
             ))}
             <text data-measure="empty">{t.empty}</text>
-            <text data-measure="lo">{loText}</text>
+            <text className="gbp-num" data-measure="lo">{loText}</text>
             <text data-measure="loName">{t.lower}</text>
-            <text data-measure="hi">{hiText}</text>
+            <text className="gbp-num" data-measure="hi">{hiText}</text>
             <text data-measure="hiName">{t.upper}</text>
           </g>
           <g key={run}>
@@ -749,7 +748,7 @@ export function GroupedBoxPlot({
                     <>
                       {r.room && (
                         <g className="gbp-late">
-                          <text className="gbp-room" x={c} y={14} textAnchor="middle" fill={roomFill(r, on)}>{roomText[g]}</text>
+                          <text className="gbp-room" x={c} y={14} textAnchor="middle" fill={roomInk(!!r.room?.over, on)}>{roomText[g]}</text>
                           <text className="gbp-muted" x={c} y={28} textAnchor="middle">{noteText[g]}</text>
                         </g>
                       )}
@@ -762,7 +761,7 @@ export function GroupedBoxPlot({
                       {countText[g] && <text className="gbp-muted" x={0} y={c + 11}>{countText[g]}</text>}
                       {r.room && (
                         <g className="gbp-late">
-                          <text className="gbp-room" x={w} y={c - 3} textAnchor="end" fill={roomFill(r, on)}>{roomText[g]}</text>
+                          <text className="gbp-room" x={w} y={c - 3} textAnchor="end" fill={roomInk(!!r.room?.over, on)}>{roomText[g]}</text>
                           <text className="gbp-muted" x={w} y={c + 11} textAnchor="end">{noteText[g]}</text>
                         </g>
                       )}
@@ -782,16 +781,16 @@ export function GroupedBoxPlot({
             ))}
             {vertical ? (
               <>
-                <text className="gbp-text" x={L - 12} y={hiAt - 3} textAnchor="end">{hiText}</text>
+                <text className="gbp-text gbp-num" x={L - 12} y={hiAt - 3} textAnchor="end">{hiText}</text>
                 <text className="gbp-muted" x={L - 12} y={hiAt + 11} textAnchor="end">{t.upper}</text>
-                <text className="gbp-text" x={L - 12} y={loAt - 3} textAnchor="end">{loText}</text>
+                <text className="gbp-text gbp-num" x={L - 12} y={loAt - 3} textAnchor="end">{loText}</text>
                 <text className="gbp-muted" x={L - 12} y={loAt + 11} textAnchor="end">{t.lower}</text>
               </>
             ) : (
               <>
-                <text className="gbp-text" x={loAt} y={bottom + 22} textAnchor="middle">{loText}</text>
+                <text className="gbp-text gbp-num" x={loAt} y={bottom + 22} textAnchor="middle">{loText}</text>
                 <text className="gbp-muted" x={loAt} y={bottom + 38} textAnchor="middle">{t.lower}</text>
-                <text className="gbp-text" x={hiAt} y={bottom + 22} textAnchor="middle">{hiText}</text>
+                <text className="gbp-text gbp-num" x={hiAt} y={bottom + 22} textAnchor="middle">{hiText}</text>
                 <text className="gbp-muted" x={hiAt} y={bottom + 38} textAnchor="middle">{t.upper}</text>
               </>
             )}
@@ -817,6 +816,9 @@ export function GroupedBoxPlot({
   );
 }
 
+/** The room words are never red: ink past a limit (the mark shows it), the accent on the group asked about. */
+export const roomInk = (over: boolean, on: boolean) => (on && !over ? "var(--_gbp-highlight)" : "var(--_gbp-text-strong)");
+
 // One gray for everything, one accent for the box of the group to look at, red only past a
 // limit (checked for colour-blind separation in both modes). The chart draws with
 // private --_gbp-* copies that read the public --gbp-* first and fall back to these
@@ -825,15 +827,15 @@ export function GroupedBoxPlot({
 // gives things outside the chart, a legend say, the same public variables.
 const LIGHT = {
   band: "#f3f4f6", whisker: "#9ca3af", box: "#e5e7eb", "box-stroke": "#c4c8cf", median: "#111827",
-  limit: "#374151", dot: "#8b929c", highlight: "#2563eb", over: "#dc2626",
-  text: "#374151", "text-muted": "#6b7280", "text-strong": "#111827", ring: "#111827",
-  "tip-bg": "#111827", "tip-text": "#f9fafb",
+  limit: "var(--garage-text,#374151)", dot: "var(--garage-gray,#8b929c)", highlight: "var(--garage-accent,#2563eb)", over: "var(--garage-over,#dc2626)",
+  text: "var(--garage-text,#374151)", "text-muted": "var(--garage-text-muted,#6b7280)", "text-strong": "var(--garage-text-strong,#111827)", ring: "#111827",
+  "tip-bg": "var(--garage-tip-bg,#111827)", "tip-text": "var(--garage-tip-text,#f9fafb)",
 };
 const DARK: typeof LIGHT = {
   band: "#25272b", whisker: "#4b5058", box: "rgba(255,255,255,.07)", "box-stroke": "#4b5058", median: "#f3f4f6",
-  limit: "#d1d5db", dot: "#6b7280", highlight: "#4f8ff7", over: "#ef4444",
-  text: "#d1d5db", "text-muted": "#9ca3af", "text-strong": "#f9fafb", ring: "#f9fafb",
-  "tip-bg": "#f9fafb", "tip-text": "#111827",
+  limit: "var(--garage-text-dark,#d1d5db)", dot: "var(--garage-gray-dark,#6b7280)", highlight: "var(--garage-accent-dark,#4f8ff7)", over: "var(--garage-over-dark,#ef4444)",
+  text: "var(--garage-text-dark,#d1d5db)", "text-muted": "var(--garage-text-muted-dark,#9ca3af)", "text-strong": "var(--garage-text-strong-dark,#f9fafb)", ring: "#f9fafb",
+  "tip-bg": "var(--garage-tip-bg-dark,#f9fafb)", "tip-text": "var(--garage-tip-text-dark,#111827)",
 };
 const own = (p: typeof LIGHT) => Object.entries(p).map(([k, v]) => `--_gbp-${k}:var(--gbp-${k},${v})`).join(";");
 const shared = (p: typeof LIGHT) => Object.entries(p).map(([k, v]) => `--gbp-${k}:${v}`).join(";");
@@ -847,30 +849,31 @@ export const GROUPED_BOX_PLOT_CSS = `
   position:relative;font-size:12px;line-height:1;outline:2px solid transparent;outline-offset:2px;
   -webkit-tap-highlight-color:transparent;
 }
-.gbp:focus-visible{outline-color:var(--_gbp-highlight);outline-offset:3px;border-radius:4px}
+.gbp:focus-visible{box-shadow:0 0 0 2px var(--_gbp-highlight);border-radius:8px}
 .gbp svg{display:block;overflow:visible;font:inherit;touch-action:pan-y}
 .gbp text{font-size:12px}
 .gbp .gbp-text{fill:var(--_gbp-text)}
+.gbp .gbp-num{font-variant-numeric:tabular-nums}
 .gbp .gbp-muted{fill:var(--_gbp-text-muted)}
 .gbp .gbp-strong{font-weight:600;fill:var(--_gbp-text-strong)}
-.gbp .gbp-room{font-weight:500}
+.gbp .gbp-room{font-weight:600}
 .gbp .gbp-box{fill:var(--_gbp-box)}
 .gbp .gbp-box.gbp-focus{fill:color-mix(in srgb,var(--_gbp-highlight) 16%,transparent)}
 .gbp .gbp-edge{fill:none;stroke:var(--_gbp-box-stroke)}
 .gbp .gbp-edge.gbp-focus{stroke:var(--_gbp-highlight);stroke-width:1.5}
 .gbp .gbp-edge.gbp-on{stroke:var(--_gbp-ring);stroke-width:2}
-.gbp .gbp-pt{transition:fill .12s ease}
+.gbp .gbp-pt{transition:fill .15s ease}
 .gbp .gbp-row{transition:opacity .15s ease}
 .gbp .gbp-dim{opacity:.35}
 .gbp .gbp-pt.gbp-on{stroke:var(--_gbp-ring);stroke-width:2;fill-opacity:1}
 .gbp-wait .gbp-pt,.gbp-wait .gbp-late,.gbp-wait .gbp-grow,.gbp-wait .gbp-grow-y{opacity:0}
-.gbp-play .gbp-grow{transform-box:view-box;animation:gbp-grow .45s cubic-bezier(.22,1,.36,1) both}
-.gbp-play .gbp-grow-y{transform-box:view-box;animation:gbp-grow-y .45s cubic-bezier(.22,1,.36,1) both}
+.gbp-play .gbp-grow{transform-box:view-box;animation:gbp-grow .5s cubic-bezier(.22,1,.36,1) both}
+.gbp-play .gbp-grow-y{transform-box:view-box;animation:gbp-grow-y .5s cubic-bezier(.22,1,.36,1) both}
 @keyframes gbp-grow{from{transform:scaleX(0)}}
 @keyframes gbp-grow-y{from{transform:scaleY(0)}}
-.gbp-play .gbp-pt{transform-box:fill-box;transform-origin:50% 50%;animation:gbp-pop .4s cubic-bezier(.22,1,.36,1) both}
+.gbp-play .gbp-pt{transform-box:fill-box;transform-origin:50% 50%;animation:gbp-pop .35s cubic-bezier(.22,1,.36,1) both}
 .gbp-play .gbp-late{animation:gbp-fade .35s ease .55s both}
-@keyframes gbp-pop{from{transform:scale(0);opacity:0}}
+@keyframes gbp-pop{from{transform:scale(.4);opacity:0}}
 @keyframes gbp-fade{from{opacity:0}}
 .gbp .gbp-skel{animation:gbp-pulse 1.1s ease-in-out infinite alternate}
 @keyframes gbp-pulse{from{opacity:.35}}
@@ -883,4 +886,9 @@ export const GROUPED_BOX_PLOT_CSS = `
 .gbp-tip em{font-style:normal;opacity:1}
 .gbp-tip small{font-size:12px;opacity:.7;white-space:normal}
 .gbp-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+@media (forced-colors:active){
+.gbp{forced-color-adjust:none;--_gbp-band:Canvas!important;--_gbp-whisker:CanvasText!important;--_gbp-box:Canvas!important;--_gbp-box-stroke:CanvasText!important;--_gbp-median:CanvasText!important;--_gbp-limit:CanvasText!important;--_gbp-dot:CanvasText!important;--_gbp-highlight:Highlight!important;--_gbp-over:LinkText!important;--_gbp-text:CanvasText!important;--_gbp-text-muted:CanvasText!important;--_gbp-text-strong:CanvasText!important;--_gbp-ring:CanvasText!important;--_gbp-tip-bg:Canvas!important;--_gbp-tip-text:CanvasText!important}
+.gbp-theme{--gbp-band:Canvas!important;--gbp-whisker:CanvasText!important;--gbp-box:Canvas!important;--gbp-box-stroke:CanvasText!important;--gbp-median:CanvasText!important;--gbp-limit:CanvasText!important;--gbp-dot:CanvasText!important;--gbp-highlight:Highlight!important;--gbp-over:LinkText!important;--gbp-text:CanvasText!important;--gbp-text-muted:CanvasText!important;--gbp-text-strong:CanvasText!important;--gbp-ring:CanvasText!important;--gbp-tip-bg:Canvas!important;--gbp-tip-text:CanvasText!important}
+.gbp-tip{outline:1px solid CanvasText}
+}
 `;

@@ -384,7 +384,7 @@ const outside = (v: number, l: Limits) => v > l.upper || v < l.lower;
 const NONE: Highlight[] = [];
 
 const DEFAULT_FORMAT = (v: number, place: "axis" | "label") => v.toFixed(place === "axis" ? 2 : 3);
-/** Longest entrance: last dot (≤870ms) or the labels and gap (900ms). Then the animation classes come off. */
+/** Longest entrance: last dot (≤820ms) or the labels and gap (900ms). Then the animation classes come off. */
 const ENTRANCE_MS = 1200;
 
 export function BoxPlotWithLimits({
@@ -513,7 +513,7 @@ export function BoxPlotWithLimits({
     const shortAt = fullAt == null ? placeGap(span, shortW, blocks, w) : null;
     const at = fullAt ?? shortAt ?? Math.min(Math.max((a + b) / 2, 2 + shortW / 2), w - 2 - shortW / 2);
     const knock: [number, number] | null = fullAt == null && shortAt == null ? [at - shortW / 2 - 4, at + shortW / 2 + 4] : null;
-    return { span, full, short, words: fullAt != null ? full : short, at, knock, color: gap.over ? "var(--_sbp-over)" : "var(--_sbp-gap)" };
+    return { span, full, short, words: fullAt != null ? full : short, at, knock, ...gapLook(gap.over) };
   })();
 
   // Measure the words above once drawn (and again once web fonts load), then lay out with real widths.
@@ -665,19 +665,19 @@ export function BoxPlotWithLimits({
               );
             })}
             {gapLayout && (() => {
-              const { span, words, at, color } = gapLayout;
+              const { span, words, at, mark, ink } = gapLayout;
               const g1 = span[0] + 5;
               const g2 = span[1] - 5;
               return (
                 <g className="sbp-late">
                   {g2 > g1 && (
                     <>
-                      <line x1={g1} y1={82} x2={g2} y2={82} stroke={color} />
-                      <line x1={g1} y1={79} x2={g1} y2={85} stroke={color} />
-                      <line x1={g2} y1={79} x2={g2} y2={85} stroke={color} />
+                      <line x1={g1} y1={82} x2={g2} y2={82} stroke={mark} />
+                      <line x1={g1} y1={79} x2={g1} y2={85} stroke={mark} />
+                      <line x1={g2} y1={79} x2={g2} y2={85} stroke={mark} />
                     </>
                   )}
-                  <text className="sbp-gap" x={at} y={GAP_Y} textAnchor="middle" fill={color}>
+                  <text className="sbp-gap" x={at} y={GAP_Y} textAnchor="middle" fill={ink}>
                     {words}
                   </text>
                 </g>
@@ -726,6 +726,12 @@ export function BoxPlotWithLimits({
   );
 }
 
+/** The gap's bracket takes the colour. Past a limit the bracket is red and the words stay ink: red is a mark, never text. */
+export const gapLook = (over: boolean) => ({
+  mark: over ? "var(--_sbp-over)" : "var(--_sbp-gap)",
+  ink: over ? "var(--_sbp-text-strong)" : "var(--_sbp-gap)",
+});
+
 // One gray for everything, one accent for the marked values, red only past a
 // limit (checked for colour-blind separation in both modes). The chart draws with
 // private --_sbp-* copies that read the public --sbp-* first and fall back to these
@@ -734,15 +740,15 @@ export function BoxPlotWithLimits({
 // gives things outside the chart, a legend say, the same public variables.
 const LIGHT = {
   band: "#f3f4f6", whisker: "#9ca3af", box: "#e5e7eb", "box-stroke": "#c4c8cf", median: "#111827",
-  limit: "#374151", dot: "#8b929c", highlight: "#2563eb", gap: "#2563eb", over: "#dc2626",
-  text: "#374151", "text-muted": "#6b7280", "text-strong": "#111827", ring: "#111827",
-  "tip-bg": "#111827", "tip-text": "#f9fafb",
+  limit: "var(--garage-text,#374151)", dot: "var(--garage-gray,#8b929c)", highlight: "var(--garage-accent,#2563eb)", gap: "var(--garage-accent,#2563eb)", over: "var(--garage-over,#dc2626)",
+  text: "var(--garage-text,#374151)", "text-muted": "var(--garage-text-muted,#6b7280)", "text-strong": "var(--garage-text-strong,#111827)", ring: "#111827",
+  "tip-bg": "var(--garage-tip-bg,#111827)", "tip-text": "var(--garage-tip-text,#f9fafb)",
 };
 const DARK: typeof LIGHT = {
   band: "#25272b", whisker: "#4b5058", box: "rgba(255,255,255,.07)", "box-stroke": "#4b5058", median: "#f3f4f6",
-  limit: "#d1d5db", dot: "#6b7280", highlight: "#4f8ff7", gap: "#4f8ff7", over: "#ef4444",
-  text: "#d1d5db", "text-muted": "#9ca3af", "text-strong": "#f9fafb", ring: "#f9fafb",
-  "tip-bg": "#f9fafb", "tip-text": "#111827",
+  limit: "var(--garage-text-dark,#d1d5db)", dot: "var(--garage-gray-dark,#6b7280)", highlight: "var(--garage-accent-dark,#4f8ff7)", gap: "var(--garage-accent-dark,#4f8ff7)", over: "var(--garage-over-dark,#ef4444)",
+  text: "var(--garage-text-dark,#d1d5db)", "text-muted": "var(--garage-text-muted-dark,#9ca3af)", "text-strong": "var(--garage-text-strong-dark,#f9fafb)", ring: "#f9fafb",
+  "tip-bg": "var(--garage-tip-bg-dark,#f9fafb)", "tip-text": "var(--garage-tip-text-dark,#111827)",
 };
 const own = (p: typeof LIGHT) => Object.entries(p).map(([k, v]) => `--_sbp-${k}:var(--sbp-${k},${v})`).join(";");
 const shared = (p: typeof LIGHT) => Object.entries(p).map(([k, v]) => `--sbp-${k}:${v}`).join(";");
@@ -753,22 +759,22 @@ export const BOX_PLOT_WITH_LIMITS_CSS = `
 :where(.sbp-theme){${shared(LIGHT)}}
 :where(.sbp-dark .sbp-theme,.sbp-theme.sbp-dark,.dark .sbp-theme){${shared(DARK)}}
 .sbp{
-  position:relative;height:${H}px;font-size:12px;line-height:1;font-variant-numeric:tabular-nums;outline:2px solid transparent;outline-offset:2px;
+  position:relative;height:${H}px;font-size:12px;line-height:1;outline:2px solid transparent;outline-offset:2px;
   -webkit-tap-highlight-color:transparent;
 }
 .sbp:focus-visible{box-shadow:0 0 0 2px var(--_sbp-highlight);border-radius:8px}
 .sbp svg{display:block;overflow:visible;font:inherit;touch-action:pan-y}
 .sbp text{font-size:12px}
 .sbp .sbp-unit{font-weight:600;fill:var(--_sbp-text-strong)}
-.sbp .sbp-gap{font-weight:500}
-.sbp .sbp-num{fill:var(--_sbp-text)}
+.sbp .sbp-gap{font-weight:600}
+.sbp .sbp-num{fill:var(--_sbp-text);font-variant-numeric:tabular-nums}
 .sbp .sbp-name{fill:var(--_sbp-text-muted)}
-.sbp .sbp-pt{transition:fill .12s ease}
+.sbp .sbp-pt{transition:fill .15s ease}
 .sbp .sbp-pt.sbp-on{stroke:var(--_sbp-ring);stroke-width:2;fill-opacity:1}
 .sbp-wait .sbp-pt,.sbp-wait .sbp-late{opacity:0}
-.sbp-play .sbp-pt{transform-box:fill-box;transform-origin:50% 50%;animation:sbp-pop .4s cubic-bezier(.22,1,.36,1) both}
+.sbp-play .sbp-pt{transform-box:fill-box;transform-origin:50% 50%;animation:sbp-pop .35s cubic-bezier(.22,1,.36,1) both}
 .sbp-play .sbp-late{animation:sbp-fade .35s ease .55s both}
-@keyframes sbp-pop{from{transform:scale(0);opacity:0}}
+@keyframes sbp-pop{from{transform:scale(.4);opacity:0}}
 @keyframes sbp-fade{from{opacity:0}}
 .sbp .sbp-skel{animation:sbp-pulse 1.1s ease-in-out infinite alternate}
 @keyframes sbp-pulse{from{opacity:.35}}
@@ -781,4 +787,9 @@ export const BOX_PLOT_WITH_LIMITS_CSS = `
 .sbp-tip em{font-style:normal;opacity:1}
 .sbp-tip small{font-size:12px;opacity:.7}
 .sbp-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+@media (forced-colors:active){
+.sbp{forced-color-adjust:none;--_sbp-band:Canvas!important;--_sbp-whisker:CanvasText!important;--_sbp-box:Canvas!important;--_sbp-box-stroke:CanvasText!important;--_sbp-median:CanvasText!important;--_sbp-limit:CanvasText!important;--_sbp-dot:CanvasText!important;--_sbp-highlight:Highlight!important;--_sbp-gap:Highlight!important;--_sbp-over:LinkText!important;--_sbp-text:CanvasText!important;--_sbp-text-muted:CanvasText!important;--_sbp-text-strong:CanvasText!important;--_sbp-ring:CanvasText!important;--_sbp-tip-bg:Canvas!important;--_sbp-tip-text:CanvasText!important}
+.sbp-theme{--sbp-band:Canvas!important;--sbp-whisker:CanvasText!important;--sbp-box:Canvas!important;--sbp-box-stroke:CanvasText!important;--sbp-median:CanvasText!important;--sbp-limit:CanvasText!important;--sbp-dot:CanvasText!important;--sbp-highlight:Highlight!important;--sbp-gap:Highlight!important;--sbp-over:LinkText!important;--sbp-text:CanvasText!important;--sbp-text-muted:CanvasText!important;--sbp-text-strong:CanvasText!important;--sbp-ring:CanvasText!important;--sbp-tip-bg:Canvas!important;--sbp-tip-text:CanvasText!important}
+.sbp-tip{outline:1px solid CanvasText}
+}
 `;

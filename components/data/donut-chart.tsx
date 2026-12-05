@@ -427,8 +427,8 @@ export function DonutChart({ data = NONE, highlight, max = 5, format, labels, si
 // variables; dnc-dark, or a shadcn-style .dark ancestor, switches the preset.
 export const DONUT_CHART_CSS = `
 :where(.dnc,.dnc-theme){
-  --dnc-1:#abb1ba;--dnc-2:#969ca6;--dnc-3:#818893;--dnc-4:#6d747f;--dnc-5:#5a616c;--dnc-highlight:#2563eb;--dnc-lead:#9ca3af;
-  --dnc-text:#374151;--dnc-text-muted:#6b7280;--dnc-text-strong:#111827;--dnc-tip-bg:#111827;--dnc-tip-text:#f9fafb;
+  --dnc-1:#abb1ba;--dnc-2:#969ca6;--dnc-3:#818893;--dnc-4:#6d747f;--dnc-5:#5a616c;--dnc-highlight:var(--garage-accent,#2563eb);--dnc-lead:#9ca3af;
+  --dnc-text:var(--garage-text,#374151);--dnc-text-muted:var(--garage-text-muted,#6b7280);--dnc-text-strong:var(--garage-text-strong,#111827);--dnc-tip-bg:var(--garage-tip-bg,#111827);--dnc-tip-text:var(--garage-tip-text,#f9fafb);
 }
 .dnc{position:relative;font-size:12px;line-height:16px;color:var(--dnc-text);outline:2px solid transparent;outline-offset:2px;-webkit-tap-highlight-color:transparent}
 .dnc:focus-visible{box-shadow:0 0 0 2px var(--dnc-highlight);border-radius:8px}
@@ -438,7 +438,7 @@ export const DONUT_CHART_CSS = `
 .dnc-hl .dnc-name{font-weight:600;fill:var(--dnc-text-strong);color:var(--dnc-text-strong)}
 .dnc-lead{fill:none;stroke:var(--dnc-lead);stroke-width:1px}
 .dnc-arc,.dnc-label,.dnc-list li{transition:opacity .15s ease}
-.dnc-arc{transition:opacity .15s ease,fill .2s ease,d .2s cubic-bezier(.22,1,.36,1)}
+.dnc-arc{transition:opacity .15s ease,fill .15s ease,d .15s cubic-bezier(.22,1,.36,1)}
 .dnc-some .dnc-arc:not(.dnc-on),.dnc-some .dnc-label:not(.dnc-on),.dnc-some .dnc-list li:not(.dnc-on){opacity:.35}
 .dnc-list{display:grid;gap:6px;margin:16px 0 0;padding:0;list-style:none}
 .dnc-list li{display:flex;align-items:baseline;gap:8px}
@@ -450,9 +450,9 @@ export const DONUT_CHART_CSS = `
 .dnc-sweep{fill:none;stroke:#fff;stroke-dasharray:1 1}
 .dnc-wait .dnc-sweep{stroke-dashoffset:1}
 .dnc-wait .dnc-label,.dnc-wait .dnc-list{opacity:0}
-.dnc-play .dnc-sweep{animation:dnc-sweep .9s cubic-bezier(.45,0,.2,1) both}
+.dnc-play .dnc-sweep{animation:dnc-sweep .9s cubic-bezier(.65,0,.35,1) both}
 @keyframes dnc-sweep{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
-.dnc-play .dnc-label,.dnc-play .dnc-list{animation:dnc-fade .4s ease .6s both}
+.dnc-play .dnc-label,.dnc-play .dnc-list{animation:dnc-fade .35s ease .6s both}
 @keyframes dnc-fade{from{opacity:0}to{opacity:1}}
 @media (prefers-reduced-motion:reduce){
   .dnc-wait .dnc-label,.dnc-wait .dnc-list{opacity:1}
@@ -468,7 +468,12 @@ export const DONUT_CHART_CSS = `
 .dnc-tip small{font-size:12px;opacity:.75}
 .dnc-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 :where(.dnc-dark .dnc,.dnc.dnc-dark,.dnc-dark .dnc-theme,.dnc-theme.dnc-dark,.dark .dnc,.dark .dnc-theme){
-  --dnc-1:#4c525d;--dnc-2:#5d646f;--dnc-3:#6f7681;--dnc-4:#828994;--dnc-5:#979da7;--dnc-highlight:#4f8ff7;--dnc-lead:#6b7280;
-  --dnc-text:#d1d5db;--dnc-text-muted:#9ca3af;--dnc-text-strong:#f9fafb;--dnc-tip-bg:#f9fafb;--dnc-tip-text:#111827;
+  --dnc-1:#4c525d;--dnc-2:#5d646f;--dnc-3:#6f7681;--dnc-4:#828994;--dnc-5:#979da7;--dnc-highlight:var(--garage-accent-dark,#4f8ff7);--dnc-lead:#6b7280;
+  --dnc-text:var(--garage-text-dark,#d1d5db);--dnc-text-muted:var(--garage-text-muted-dark,#9ca3af);--dnc-text-strong:var(--garage-text-strong-dark,#f9fafb);--dnc-tip-bg:var(--garage-tip-bg-dark,#f9fafb);--dnc-tip-text:var(--garage-tip-text-dark,#111827);
+}
+@media (forced-colors:active){
+.dnc,.dnc-theme{--dnc-1:CanvasText!important;--dnc-2:CanvasText!important;--dnc-3:CanvasText!important;--dnc-4:CanvasText!important;--dnc-5:CanvasText!important;--dnc-highlight:Highlight!important;--dnc-lead:CanvasText!important;--dnc-text:CanvasText!important;--dnc-text-muted:CanvasText!important;--dnc-text-strong:CanvasText!important;--dnc-tip-bg:Canvas!important;--dnc-tip-text:CanvasText!important}
+.dnc{forced-color-adjust:none}
+.dnc-tip{outline:1px solid CanvasText}
 }
 `;

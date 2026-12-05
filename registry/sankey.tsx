@@ -1,0 +1,569 @@
+"use client";
+// Sankey · MIT License · (c) 2026 Bryan Oh · https://ui.bryangarage.dev/components/sankey
+
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+
+/** One flow: from a node, to a node, how much. With limit, its tooltip and the sentence say how far over or under it is. */
+export type Flow = { from: string; to: string; value: number; limit?: number };
+export type Measure = (text: string, bold?: boolean) => number;
+type Format = (v: number) => string;
+
+const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+const plain: Format = (v) => v.toLocaleString("en-US", { maximumFractionDigits: 2 });
+
+/** Drops flows with no number or nothing in them, a node flowing to itself, and any flow that would loop back. Keeps your order. */
+export function clean(flows: readonly Flow[]): Flow[] {
+  const next = new Map<string, string[]>();
+  const reaches = (a: string, b: string) => {
+    const seen = new Set<string>();
+    const stack = [a];
+    while (stack.length) {
+      const n = stack.pop()!;
+      if (n === b) return true;
+      if (seen.has(n)) continue;
+      seen.add(n);
+      stack.push(...(next.get(n) ?? []));
+    }
+    return false;
+  };
+  const out: Flow[] = [];
+  for (const f of flows) {
+    if (!isNum(f.value) || f.value <= 0 || f.from === f.to || reaches(f.to, f.from)) continue;
+    next.set(f.from, [...(next.get(f.from) ?? []), f.to]);
+    out.push(isNum(f.limit) ? { from: f.from, to: f.to, value: f.value, limit: f.limit } : { from: f.from, to: f.to, value: f.value });
+  }
+  return out;
+}
+
+type Node0 = { name: string; col: number; value: number; hasIn: boolean };
+
+/** Nodes in the order they first appear, each in the column of its longest path from a source. Flows must be clean. */
+function structure(flows: readonly Flow[]) {
+  const by = new Map<string, Node0>();
+  const add = (name: string) => by.get(name) ?? by.set(name, { name, col: 0, value: 0, hasIn: false }).get(name)!;
+  const inV = new Map<string, number>();
+  const outV = new Map<string, number>();
+  for (const f of flows) {
+    add(f.from);
+    add(f.to).hasIn = true;
+    outV.set(f.from, (outV.get(f.from) ?? 0) + f.value);
+    inV.set(f.to, (inV.get(f.to) ?? 0) + f.value);
+  }
+  const nodes = [...by.values()];
+  for (let pass = 0; pass < nodes.length; pass++) for (const f of flows) by.get(f.to)!.col = Math.max(by.get(f.to)!.col, by.get(f.from)!.col + 1);
+  for (const n of nodes) n.value = Math.max(inV.get(n.name) ?? 0, outV.get(n.name) ?? 0);
+  const cols = nodes.length ? Math.max(...nodes.map((n) => n.col)) + 1 : 0;
+  // columns keep first-appearance order, so a list written top to bottom draws top to bottom
+  const ordered = nodes.map((n, i) => ({ n, i })).sort((a, b) => a.n.col - b.n.col || a.i - b.i).map((o) => o.n);
+  return { nodes: ordered, by, cols };
+}
+
+/** Decimal places a number is written with: 4.2 has 1, 1.5e-7 has 8. */
+const places = (n: number) => {
+  const [m, e = "0"] = String(n).split("e");
+  return Math.max(0, (m.split(".")[1]?.length ?? 0) - Number(e));
+};
+/** The distance to the limit, rounded to the most decimals in either, so no float noise. */
+const gapOf = (v: number, limit: number) => +Math.abs(v - limit).toFixed(Math.min(20, Math.max(places(v), places(limit))));
+
+/** Where a flow sits against its limit, in words. */
+export function limitNote(v: number, limit: number | undefined, fmt: Format, t: SankeyLabels): string {
+  if (limit == null) return "";
+  if (v === limit) return t.atLimit;
+  const gap = fmt(gapOf(v, limit));
+  return v > limit ? t.over(gap, fmt(limit)) : t.under(gap, fmt(limit));
+}
+
+const asList = (h?: string | readonly string[]) => (h == null ? [] : Array.isArray(h) ? h : [h]);
+const and = (xs: readonly string[]) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
+const MAX_SAID = 24;
+
+/** The chart in one sentence, for screen readers: what came in, where each node's flows went, what is over. Lists 24 flows at most. */
+export function describe(flows: readonly Flow[], opts: { highlight?: string | readonly string[]; format?: Format } = {}): string {
+  const fmt = opts.format ?? plain;
+  const c = clean(flows);
+  if (!c.length) return "Sankey chart. No flows yet.";
+  const s = structure(c);
+  const total = s.nodes.filter((n) => !n.hasIn).reduce((a, n) => a + n.value, 0);
+  let out = `Sankey chart, ${c.length} ${c.length === 1 ? "flow" : "flows"} in ${s.cols} columns, ${fmt(total)} in all.`;
+  let said = 0;
+  for (const n of s.nodes) {
+    const kids = c.filter((f) => f.from === n.name);
+    if (!kids.length || said >= MAX_SAID) continue;
+    const shown = kids.slice(0, MAX_SAID - said).map((f) => `${f.to} ${fmt(f.value)}`);
+    said += shown.length;
+    const cut = said >= MAX_SAID && said < c.length;
+    out += ` ${n.name} ${fmt(n.value)} to ${cut ? shown.join(", ") : and(shown)}${cut ? `, and ${c.length - said} more flows` : ""}.`;
+  }
+  const over = c.filter((f) => f.limit != null && f.value > f.limit);
+  if (over.length) out += ` Over the limit: ${over.map((f) => `${f.from} to ${f.to}, ${fmt(f.value)}, ${limitNote(f.value, f.limit, fmt, SANKEY_LABELS)}`).join("; ")}.`;
+  for (const name of asList(opts.highlight)) {
+    const n = s.by.get(name);
+    if (n) out += ` Marked: ${n.name}, ${fmt(n.value)}.`;
+  }
+  return out;
+}
+
+/** Every word the chart draws or says. Pass any of them as labels to rename or translate. */
+export type SankeyLabels = {
+  /** A flow's name in the tooltip and for screen readers. */
+  flow: (from: string, to: string) => string;
+  /** Its share of where it came from; share is already formatted, like "45%". */
+  share: (share: string, from: string) => string;
+  /** Amounts are already formatted. */
+  over: (amount: string, limit: string) => string;
+  under: (amount: string, limit: string) => string;
+  atLimit: string;
+  /** The sentence screen readers hear for the whole chart. */
+  summary: typeof describe;
+};
+
+export const SANKEY_LABELS: SankeyLabels = {
+  flow: (a, b) => `${a} to ${b}`,
+  share: (s, from) => `${s} of ${from}`,
+  over: (a, l) => `${a} over the ${l} limit`,
+  under: (a, l) => `${a} under the ${l} limit`,
+  atLimit: "At the limit",
+  summary: describe,
+};
+
+export type LaidNode = {
+  name: string;
+  col: number;
+  value: number;
+  /** The value, formatted. */
+  text: string;
+  x: number;
+  y: number;
+  h: number;
+  /** One line: [name], drawn with the value after it. Two: [name, value], each cut to fit. */
+  lines: string[];
+  lx: number;
+  ly: number;
+  /** Label width; a chip of background sits behind it, CHIP wider on each side. */
+  lw: number;
+};
+export type LaidLink = Flow & {
+  i: number;
+  h: number;
+  over: boolean;
+  sy: number;
+  ty: number;
+  x0: number;
+  x1: number;
+  d: string;
+};
+
+const NODE_W = 8;
+const PAD = 6;
+const LINE = 16;
+const GAP = 8;
+const CHIP = 4;
+
+/** Cuts text with an ellipsis until it fits maxW. */
+function fit(s: string, maxW: number, measure: Measure, bold = false): string {
+  if (measure(s, bold) <= maxW) return s;
+  let n = s;
+  while (n.length > 1 && measure(`${n}…`, bold) > maxW) n = n.slice(0, -1);
+  return `${n}…`;
+}
+
+const r2 = (v: number) => Math.round(v * 100) / 100;
+function ribbon(x0: number, x1: number, y0: number, y1: number, h: number): string {
+  const xm = r2((x0 + x1) / 2);
+  const [a, b, c, d, e, f] = [x0, x1, y0, y1, y0 + h, y1 + h].map(r2);
+  return `M${a},${c}C${xm},${c} ${xm},${d} ${b},${d}L${b},${f}C${xm},${f} ${xm},${e} ${a},${e}Z`;
+}
+
+/**
+ * Where everything goes at this width. Band thickness is one scale everywhere;
+ * every node gets at least its label's height, so a column grows taller rather
+ * than let two labels touch. A label that won't fit beside its value on one
+ * line puts the value under the name. Flows must be clean.
+ */
+export function layout(opts: { flows: readonly Flow[]; width: number; height: number; measure: Measure; format: Format }) {
+  const { flows, width: W, measure, format } = opts;
+  const s = structure(flows);
+  if (!s.cols || W <= 0) return { nodes: [] as LaidNode[], links: [] as LaidLink[], cols: 0, height: 0 };
+  const last = s.cols - 1;
+  const one = (n: Node0) => measure(n.name, true) + measure(` ${format(n.value)}`);
+  const two = (n: Node0) => Math.max(measure(n.name, true), measure(format(n.value)));
+  const tail = s.nodes.filter((n) => n.col === last);
+  const cap = W * 0.4;
+  const wide = Math.max(...tail.map(one));
+  const lastW = Math.min(cap, wide <= cap ? wide : Math.max(...tail.map(two)));
+  const span = Math.max(0, W - NODE_W - PAD - lastW - CHIP);
+  const colX = (c: number) => (last ? (c * span) / last : 0);
+
+  const H = Math.max(40, opts.height);
+  const k = Math.min(
+    ...Array.from({ length: s.cols }, (_, c) => {
+      const col = s.nodes.filter((n) => n.col === c);
+      const sum = col.reduce((a, n) => a + n.value, 0);
+      return Math.max(1, H - (col.length - 1) * GAP) / sum;
+    }),
+  );
+
+  const nodes: LaidNode[] = [];
+  const placed = new Map<string, LaidNode>();
+  let height = 0;
+  for (let c = 0; c < s.cols; c++) {
+    const x = colX(c);
+    const lx = x + NODE_W + PAD;
+    const room = (c === last ? W : colX(c + 1) - PAD) - CHIP - lx;
+    const col = s.nodes.filter((m) => m.col === c).map((n) => {
+      const text = format(n.value);
+      const lines = one(n) <= room ? [n.name] : [fit(n.name, room, measure, true), fit(text, room, measure)];
+      const lw = lines.length === 1 ? one(n) : Math.max(measure(lines[0], true), measure(lines[1]));
+      const h = n.value * k;
+      return { n, text, lines, lw, h, slot: Math.max(h, lines.length * LINE) };
+    });
+    // Stacked from the top, then each node slides toward the middle of what flows into it,
+    // keeping its order and its gap, so a band rarely has to climb across a column.
+    const tops: number[] = [];
+    col.forEach((_, i) => tops.push(i ? tops[i - 1] + col[i - 1].slot + GAP : 0));
+    const packed = col.length ? tops[col.length - 1] + col[col.length - 1].slot : 0;
+    const bound = Math.max(height, packed);
+    if (c > 0) {
+      col.forEach((m, i) => {
+        const ins = flows.filter((f) => f.to === m.n.name);
+        const sum = ins.reduce((a, f) => a + f.value, 0);
+        const mid = ins.reduce((a, f) => a + f.value * (placed.get(f.from)!.y + placed.get(f.from)!.h / 2), 0) / sum;
+        tops[i] = Math.max(i ? tops[i - 1] + col[i - 1].slot + GAP : 0, mid - m.slot / 2);
+      });
+      for (let i = col.length - 1; i >= 0; i--) tops[i] = Math.min(tops[i], i === col.length - 1 ? bound - col[i].slot : tops[i + 1] - GAP - col[i].slot);
+    }
+    col.forEach((m, i) => {
+      const lh = m.lines.length * LINE;
+      const node = { name: m.n.name, col: c, value: m.n.value, text: m.text, x, y: tops[i] + (m.slot - m.h) / 2, h: m.h, lines: m.lines, lx, ly: tops[i] + (m.slot - lh) / 2, lw: m.lw };
+      nodes.push(node);
+      placed.set(node.name, node);
+    });
+    height = Math.max(height, packed);
+  }
+
+  const at = new Map(nodes.map((n) => [n.name, n]));
+  const outAt = new Map<string, number>();
+  const inAt = new Map<string, number>();
+  const links: LaidLink[] = flows.map((f, i) => ({ ...f, i, h: f.value * k, over: f.limit != null && f.value > f.limit, sy: 0, ty: 0, x0: 0, x1: 0, d: "" }));
+  // bands leave a node in the order of where they land, and land in the order of where they left
+  const byTarget = [...links].sort((a, b) => at.get(a.to)!.y - at.get(b.to)!.y || a.i - b.i);
+  for (const l of byTarget) {
+    const src = at.get(l.from)!;
+    l.sy = src.y + (outAt.get(l.from) ?? 0);
+    outAt.set(l.from, (outAt.get(l.from) ?? 0) + l.h);
+  }
+  const bySource = [...links].sort((a, b) => at.get(a.from)!.col - at.get(b.from)!.col || at.get(a.from)!.y - at.get(b.from)!.y || a.sy - b.sy);
+  for (const l of bySource) {
+    const tgt = at.get(l.to)!;
+    l.ty = tgt.y + (inAt.get(l.to) ?? 0);
+    inAt.set(l.to, (inAt.get(l.to) ?? 0) + l.h);
+    l.x0 = at.get(l.from)!.x + NODE_W;
+    l.x1 = tgt.x;
+    l.d = ribbon(l.x0, l.x1, l.sy, l.ty, l.h);
+  }
+  return { nodes, links, cols: s.cols, height };
+}
+
+type Box = { x: number; y: number; w: number; h: number };
+const hits = (a: Box, b: Box) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+const cubic = (a: number, b: number, c: number, d: number, t: number) => (1 - t) ** 3 * a + 3 * (1 - t) ** 2 * t * b + 3 * (1 - t) * t * t * c + t ** 3 * d;
+const TIP_GAP = 8;
+
+/** A band as 24 boxes along its curve, for keeping the tooltip off it. */
+export function bandBoxes(l: LaidLink): Box[] {
+  const xm = (l.x0 + l.x1) / 2;
+  const at = (t: number) => ({ x: cubic(l.x0, xm, xm, l.x1, t), y: cubic(l.sy, l.sy, l.ty, l.ty, t) });
+  const out: Box[] = [];
+  for (let k = 0; k < 24; k++) {
+    const a = at(k / 24);
+    const b = at((k + 1) / 24);
+    const top = Math.min(a.y, b.y);
+    out.push({ x: a.x, y: top, w: b.x - a.x, h: Math.max(a.y, b.y) + l.h - top });
+  }
+  return out;
+}
+
+/**
+ * Where a flow's tooltip goes (its top left, in chart pixels). Above the band
+ * first, then below it, then beside it, sliding along the band: the first spot
+ * inside the chart that covers neither the band nor its two labels, and if it
+ * can, no other label either. With no such spot, the one that covers least.
+ */
+export function placeTip(lay: { nodes: LaidNode[]; links: LaidLink[]; height: number }, i: number, size: { w: number; h: number }, width: number): { x: number; y: number } {
+  const l = lay.links[i];
+  const band = bandBoxes(l);
+  const chip = (n: LaidNode): Box => ({ x: n.lx - CHIP, y: n.ly, w: n.lw + 2 * CHIP, h: n.lines.length * LINE });
+  const own = lay.nodes.filter((n) => n.name === l.from || n.name === l.to);
+  const hard = [...band, ...own.map(chip), ...own.map((n) => ({ x: n.x, y: n.y, w: NODE_W, h: n.h }))];
+  const soft = lay.nodes.filter((n) => !own.includes(n)).map(chip);
+  const clampX = (x: number) => Math.min(Math.max(x, 0), Math.max(0, width - size.w));
+  const cover = (p: { x: number; y: number }, boxes: Box[]) => boxes.filter((b) => hits({ ...p, ...size }, b)).length;
+  const inside = (p: { x: number; y: number }) => p.x >= 0 && p.y >= 0 && p.x + size.w <= width + 0.5 && p.y + size.h <= lay.height + 0.5;
+  // a spot that lands on its own label steps on past it, up or down
+  const step = (p: { x: number; y: number }, dir: -1 | 1) => {
+    for (let n = 0; n < 6; n++) {
+      const hit = hard.find((b) => hits({ ...p, ...size }, b));
+      if (!hit) break;
+      p = { x: p.x, y: dir < 0 ? hit.y - TIP_GAP - size.h : hit.y + hit.h + TIP_GAP };
+    }
+    return p;
+  };
+  const xm = (l.x0 + l.x1) / 2;
+  const sides = (["above", "below"] as const).map((side) =>
+    [0.5, 0.25, 0.75, 0.1, 0.9].flatMap((t) => {
+      const x = clampX(cubic(l.x0, xm, xm, l.x1, t) - size.w / 2);
+      const under = band.filter((b) => b.x < x + size.w && x < b.x + b.w);
+      if (!under.length) return [];
+      const y = side === "above" ? Math.min(...under.map((b) => b.y)) - TIP_GAP - size.h : Math.max(...under.map((b) => b.y + b.h)) + TIP_GAP;
+      return [step({ x, y }, side === "above" ? -1 : 1)];
+    }),
+  );
+  // beside: left of where the band starts or right of where it ends, the side with more room first
+  const midY = Math.min(Math.max((l.sy + l.ty) / 2 + l.h / 2 - size.h / 2, 0), Math.max(0, lay.height - size.h));
+  const beside = [{ x: l.x0 - TIP_GAP - size.w, y: midY }, { x: l.x1 + TIP_GAP, y: midY }];
+  if (l.x0 < width - l.x1) beside.reverse();
+  for (const group of [...sides, beside]) {
+    const ok = group.filter((p) => inside(p) && !cover(p, hard));
+    const best = ok.find((p) => !cover(p, soft)) ?? ok[0];
+    if (best) return best;
+  }
+  // nothing clear: stay inside, covering as little as can be
+  const kept = [...sides.flat(), ...beside].map((p) => ({ x: clampX(p.x), y: Math.min(Math.max(p.y, 0), Math.max(0, lay.height - size.h)) }));
+  return kept.reduce((a, p) => (cover(p, hard) < cover(a, hard) ? p : a));
+}
+
+/** The order the keys step through flows: by column, then top to bottom. Indexes into links. */
+export function stepOrder(l: { links: readonly LaidLink[]; nodes: readonly LaidNode[] }): number[] {
+  const col = new Map(l.nodes.map((n) => [n.name, n.col]));
+  return [...l.links].sort((a, b) => col.get(a.from)! - col.get(b.from)! || a.sy - b.sy).map((x) => x.i);
+}
+
+let canvas: CanvasRenderingContext2D | null | undefined;
+/** Text width at 12px in the chart's own font, plus 2px to spare. */
+function measureIn(family: string): Measure {
+  return (s, bold) => {
+    if (canvas === undefined) canvas = document.createElement("canvas").getContext("2d");
+    if (!canvas) return s.length * 7;
+    canvas.font = `${bold ? 600 : 400} 12px ${family}`;
+    return canvas.measureText(s).width + 2;
+  };
+}
+
+export type SankeyProps = {
+  /** One flow each: from, to, value, and an optional limit. Columns come from the flows; nodes keep the order they first appear. */
+  data: readonly Flow[];
+  /** The node, or nodes, the question was about: every band into and out of it is drawn in the accent. */
+  highlight?: string | readonly string[];
+  /** Number format for node values, flows and limits. */
+  format?: Format;
+  /** Your own words: tooltip lines and the screen-reader sentence. */
+  labels?: Partial<SankeyLabels>;
+  /** Height the bands are scaled to. Columns with many small nodes can grow past it, so labels never touch. */
+  height?: number;
+  className?: string;
+  /** Change it to play the entrance again. */
+  replayKey?: number;
+};
+
+const NONE: Flow[] = [];
+
+export function Sankey({ data = NONE, highlight, format, labels, height = 280, className, replayKey = 0 }: SankeyProps) {
+  const t = labels ? { ...SANKEY_LABELS, ...labels } : SANKEY_LABELS;
+  const fmt = format ?? plain;
+  const wrap = useRef<HTMLDivElement>(null);
+  const [family, setFamily] = useState("sans-serif");
+  const [w, setW] = useState(0);
+  const [phase, setPhase] = useState<"wait" | "play">("wait");
+  const [run, setRun] = useState(0);
+  const [active, setActive] = useState<number | null>(null);
+  const [byKey, setByKey] = useState(false);
+
+  useEffect(() => {
+    const el = wrap.current;
+    if (!el) return;
+    setFamily(getComputedStyle(el).fontFamily);
+    const ro = new ResizeObserver(([e]) => setW(Math.round(e.contentRect.width)));
+    ro.observe(el);
+    // the entrance plays once the chart is in view
+    const io = new IntersectionObserver(
+      ([e]) => {
+        if (e.isIntersecting) {
+          setPhase("play");
+          io.disconnect();
+        }
+      },
+      { threshold: 0.25 },
+    );
+    io.observe(el);
+    return () => {
+      ro.disconnect();
+      io.disconnect();
+    };
+  }, []);
+
+  const firstReplay = useRef(replayKey);
+  useEffect(() => {
+    if (replayKey === firstReplay.current) return;
+    firstReplay.current = replayKey;
+    setRun((r) => r + 1);
+    setPhase("play");
+  }, [replayKey]);
+
+  const flows = clean(data);
+  const lay = w > 0 ? layout({ flows, width: w, height, measure: measureIn(family), format: fmt }) : null;
+  const marked = asList(highlight);
+  const isHl = (l: Flow) => marked.includes(l.from) || marked.includes(l.to);
+  const cur = lay && active != null ? lay.links[active] ?? null : null;
+  // the tooltip is placed by its real size: measured after each render, before paint
+  const tipRef = useRef<HTMLDivElement>(null);
+  const [tipSize, setTipSize] = useState({ w: 160, h: 72 });
+  useLayoutEffect(() => {
+    const el = tipRef.current;
+    if (el && (el.offsetWidth !== tipSize.w || el.offsetHeight !== tipSize.h)) setTipSize({ w: el.offsetWidth, h: el.offsetHeight });
+  }, [cur, tipSize.w, tipSize.h]);
+  const src = cur ? lay!.nodes.find((n) => n.name === cur.from)! : null;
+  const share = cur && src ? (() => {
+    const p = Math.round((cur.value / src.value) * 100);
+    return t.share(p === 0 ? "<1%" : `${p}%`, cur.from);
+  })() : "";
+  const curNote = cur ? limitNote(cur.value, cur.limit, fmt, t) : "";
+
+  const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (!lay || !lay.links.length) return;
+    const order = stepOrder(lay);
+    const pos = active == null ? -1 : order.indexOf(active);
+    const first = Math.max(0, order.findIndex((i) => isHl(lay.links[i])));
+    let next: number | null | undefined;
+    if (e.key === "ArrowDown" || e.key === "ArrowRight") next = order[pos < 0 ? first : Math.min(order.length - 1, pos + 1)];
+    else if (e.key === "ArrowUp" || e.key === "ArrowLeft") next = order[pos < 0 ? first : Math.max(0, pos - 1)];
+    else if (e.key === "Home") next = order[0];
+    else if (e.key === "End") next = order[order.length - 1];
+    else if (e.key === "Escape") next = null;
+    if (next === undefined) return;
+    e.preventDefault();
+    setByKey(true);
+    setActive(next);
+  };
+
+  const cls = ["snk", phase === "wait" ? "snk-wait" : "snk-play", className ?? ""].filter(Boolean).join(" ");
+  const tip = lay && cur ? placeTip(lay, cur.i, tipSize, w) : null;
+
+  return (
+    <div
+      ref={wrap}
+      className={cls}
+      role="group"
+      aria-label={t.summary(data, { highlight, format: fmt })}
+      tabIndex={0}
+      onKeyDown={onKey}
+      onBlur={() => setActive(null)}
+    >
+      <style href="snk-sankey" precedence="default">{SANKEY_CSS}</style>
+      {lay && lay.nodes.length > 0 && (
+        <svg
+          key={run}
+          viewBox={`0 0 ${w} ${lay.height}`}
+          width={w}
+          height={lay.height}
+          aria-hidden="true"
+          className={cur ? "snk-some" : undefined}
+          onPointerLeave={(e) => e.pointerType === "mouse" && setActive(null)}
+        >
+          {lay.links.map((l) => (
+            <g
+              key={l.i}
+              className={`snk-link${isHl(l) ? " snk-hl" : ""}${l.i === active ? " snk-on" : ""}`}
+              // a mouse reads a band by hovering; a finger has no hover, so a tap opens it and a second tap closes it
+              onPointerEnter={(e) => {
+                if (e.pointerType !== "mouse") return;
+                setByKey(false);
+                setActive(l.i);
+              }}
+              onPointerUp={(e) => {
+                if (e.pointerType === "mouse") return;
+                setByKey(false);
+                setActive(l.i === active ? null : l.i);
+              }}
+            >
+              <path className="snk-band" d={l.d} />
+            </g>
+          ))}
+          {lay.nodes.map((n) => (
+            <rect key={n.name} className={`snk-node${marked.includes(n.name) ? " snk-hl" : ""}`} x={n.x} y={n.y} width={NODE_W} height={Math.max(1, n.h)} rx={2} />
+          ))}
+          {lay.nodes.map((n) => (
+            <rect key={`c${n.name}`} className="snk-chip" x={n.lx - CHIP} y={n.ly} width={n.lw + 2 * CHIP} height={n.lines.length * LINE} rx={4} />
+          ))}
+          {lay.nodes.map((n) => (
+            <text key={n.name} x={n.lx} y={n.ly + 12} className={marked.includes(n.name) ? "snk-hl" : undefined}>
+              <tspan className="snk-name">{n.lines[0]}</tspan>
+              {n.lines.length === 1 ? (
+                <tspan className="snk-val"> {n.text}</tspan>
+              ) : (
+                <tspan className="snk-val" x={n.lx} dy={LINE}>{n.lines[1]}</tspan>
+              )}
+            </text>
+          ))}
+        </svg>
+      )}
+      {cur && (
+        <div ref={tipRef} className="snk-tip" style={{ left: tip?.x, top: tip?.y }} aria-hidden="true">
+          <b>{t.flow(cur.from, cur.to)}</b>
+          <em>{fmt(cur.value)}</em>
+          <small>{share}</small>
+          {curNote && <small>{curNote}</small>}
+        </div>
+      )}
+      <span className="snk-sr" aria-live="polite">
+        {byKey && cur ? [`${t.flow(cur.from, cur.to)}, ${fmt(cur.value)}`, share, curNote].filter(Boolean).join(". ") + "." : ""}
+      </span>
+    </div>
+  );
+}
+
+// One gray for every band, one accent for the bands into and out of the node
+// the question was about. No red: the part past a limit is a few percent of the
+// whole and would draw as a hairline, so the tooltip says it instead. Bands are solid: translucent gray and blue land too
+// close to tell apart. Checked for colour-blind separation in both modes.
+// Defaults sit in :where() so any class on the chart (className) can set the
+// variables; snk-dark, or a shadcn-style .dark ancestor, switches the preset.
+// --snk-surface is the gap between bands and the chip behind labels: set it to your background.
+export const SANKEY_CSS = `
+:where(.snk,.snk-theme){
+  --snk-band:#aeb3ba;--snk-highlight:#5b8cf0;--snk-node:#4b5563;--snk-node-highlight:#2563eb;--snk-surface:#ffffff;
+  --snk-text:#374151;--snk-text-muted:#6b7280;--snk-text-strong:#111827;--snk-tip-bg:#111827;--snk-tip-text:#f9fafb;
+}
+.snk{position:relative;font-size:12px;line-height:16px;color:var(--snk-text);outline:2px solid transparent;outline-offset:2px;-webkit-tap-highlight-color:transparent}
+.snk:focus-visible{box-shadow:0 0 0 2px var(--snk-node-highlight);border-radius:8px}
+.snk svg{display:block;font:inherit;touch-action:pan-y}
+.snk text{font-size:12px;fill:var(--snk-text)}
+.snk-chip{fill:var(--snk-surface)}
+.snk .snk-val{fill:var(--snk-text-muted)}
+.snk .snk-hl .snk-name,.snk text.snk-hl .snk-name{font-weight:600;fill:var(--snk-text-strong)}
+.snk-band{fill:var(--snk-band);stroke:var(--snk-surface);stroke-width:1px;transition:fill .2s ease}
+.snk-hl .snk-band{fill:var(--snk-highlight)}
+.snk-link{transition:opacity .15s ease}
+.snk-some .snk-link:not(.snk-on){opacity:.35}
+.snk-node{fill:var(--snk-node)}
+.snk-node.snk-hl{fill:var(--snk-node-highlight)}
+.snk-wait svg{clip-path:inset(0 100% 0 0)}
+.snk-play svg{animation:snk-grow .9s cubic-bezier(.22,1,.36,1) both}
+@keyframes snk-grow{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0 0 0 0)}}
+@media (prefers-reduced-motion:reduce){
+  .snk-wait svg{clip-path:none}
+  .snk-play svg{animation:none}
+  .snk-band,.snk-link{transition:none}
+}
+.snk-tip{position:absolute;z-index:2;pointer-events:none;
+  display:grid;gap:3px;min-width:140px;padding:8px 10px;border-radius:8px;background:var(--snk-tip-bg);color:var(--snk-tip-text);
+  font-size:12px;line-height:1.35;white-space:nowrap;box-shadow:0 6px 20px rgba(0,0,0,.18)}
+.snk-tip b{font-weight:600}
+.snk-tip em{font-style:normal}
+.snk-tip small{font-size:12px;opacity:.75}
+.snk-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+:where(.snk-dark .snk,.snk.snk-dark,.snk-dark .snk-theme,.snk-theme.snk-dark,.dark .snk,.dark .snk-theme){
+  --snk-band:#5b616c;--snk-highlight:#4f8ff7;--snk-node:#9ca3af;--snk-node-highlight:#4f8ff7;--snk-surface:#1a1b1e;
+  --snk-text:#d1d5db;--snk-text-muted:#9ca3af;--snk-text-strong:#f9fafb;--snk-tip-bg:#f9fafb;--snk-tip-text:#111827;
+}
+`;

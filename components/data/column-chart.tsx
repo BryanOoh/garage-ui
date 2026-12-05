@@ -370,9 +370,9 @@ export function ColumnChart({ data = NONE, highlight, limit, format, labels, hei
 // the preset. --cch-surface is the backing of numbers on the chart: set it to your background.
 export const COLUMN_CHART_CSS = `
 :where(.cch,.cch-theme){
-  --cch-column:#8b929c;--cch-highlight:#2563eb;--cch-over:#dc2626;--cch-limit:#374151;
-  --cch-grid:#eceef1;--cch-axis:#c4c8cf;--cch-surface:#ffffff;
-  --cch-text:#374151;--cch-text-muted:#6b7280;--cch-text-strong:#111827;--cch-tip-bg:#111827;--cch-tip-text:#f9fafb;
+  --cch-column:var(--garage-gray,#8b929c);--cch-highlight:var(--garage-accent,#2563eb);--cch-over:var(--garage-over,#dc2626);--cch-limit:var(--garage-text,#374151);
+  --cch-grid:var(--garage-grid,#eceef1);--cch-axis:var(--garage-axis,#c4c8cf);--cch-surface:var(--garage-surface,#ffffff);
+  --cch-text:var(--garage-text,#374151);--cch-text-muted:var(--garage-text-muted,#6b7280);--cch-text-strong:var(--garage-text-strong,#111827);--cch-tip-bg:var(--garage-tip-bg,#111827);--cch-tip-text:var(--garage-tip-text,#f9fafb);
 }
 .cch{--cch-x:1;position:relative;font-size:12px;line-height:16px;color:var(--cch-text);outline:2px solid transparent;outline-offset:2px;-webkit-tap-highlight-color:transparent}
 .cch:dir(rtl){--cch-x:-1}
@@ -397,8 +397,8 @@ export const COLUMN_CHART_CSS = `
 .cch-over{top:0;background:var(--cch-over);border-radius:4px 4px 0 0}
 .cch-wait .cch-col{transform:scaleY(0)}
 .cch-wait .cch-late{opacity:0}
-.cch-play .cch-col{animation:cch-grow .6s cubic-bezier(.22,1,.36,1) both}
-.cch-play .cch-late{animation:cch-fade .3s ease .6s both}
+.cch-play .cch-col{animation:cch-grow .7s cubic-bezier(.22,1,.36,1) both}
+.cch-play .cch-late{animation:cch-fade .35s ease .7s both}
 @keyframes cch-grow{from{transform:scaleY(0)}to{transform:none}}
 @keyframes cch-fade{from{opacity:0}}
 @media (prefers-reduced-motion:reduce){
@@ -417,8 +417,14 @@ export const COLUMN_CHART_CSS = `
 .cch-tip small.cch-tip-over{opacity:1}
 .cch-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 :where(.cch-dark .cch,.cch.cch-dark,.cch-dark .cch-theme,.cch-theme.cch-dark,.dark .cch,.dark .cch-theme){
-  --cch-column:#6b7280;--cch-highlight:#4f8ff7;--cch-over:#ef4444;--cch-limit:#d1d5db;
-  --cch-grid:#26282c;--cch-axis:#4b5058;--cch-surface:#1a1b1e;
-  --cch-text:#d1d5db;--cch-text-muted:#9ca3af;--cch-text-strong:#f9fafb;--cch-tip-bg:#f9fafb;--cch-tip-text:#111827;
+  --cch-column:var(--garage-gray-dark,#6b7280);--cch-highlight:var(--garage-accent-dark,#4f8ff7);--cch-over:var(--garage-over-dark,#ef4444);--cch-limit:var(--garage-text-dark,#d1d5db);
+  --cch-grid:var(--garage-grid-dark,#26282c);--cch-axis:var(--garage-axis-dark,#4b5058);--cch-surface:var(--garage-surface-dark,#1a1b1e);
+  --cch-text:var(--garage-text-dark,#d1d5db);--cch-text-muted:var(--garage-text-muted-dark,#9ca3af);--cch-text-strong:var(--garage-text-strong-dark,#f9fafb);--cch-tip-bg:var(--garage-tip-bg-dark,#f9fafb);--cch-tip-text:var(--garage-tip-text-dark,#111827);
+}
+@media (forced-colors:active){
+.cch,.cch-theme{--cch-column:CanvasText!important;--cch-highlight:Highlight!important;--cch-over:LinkText!important;--cch-limit:CanvasText!important;--cch-grid:GrayText!important;--cch-axis:CanvasText!important;--cch-surface:Canvas!important;--cch-text:CanvasText!important;--cch-text-muted:CanvasText!important;--cch-text-strong:CanvasText!important;--cch-tip-bg:Canvas!important;--cch-tip-text:CanvasText!important}
+.cch{forced-color-adjust:none}
+.cch-tip{outline:1px solid CanvasText}
+.cch-plot .cch-pill{outline:1px solid CanvasText}
 }
 `;

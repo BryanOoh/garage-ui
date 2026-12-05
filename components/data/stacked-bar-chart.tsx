@@ -324,8 +324,8 @@ export function StackedBarChart({ data = NONE, parts, highlight, sort = "desc", 
 // variables; sbc-dark, or a shadcn-style .dark ancestor, switches the preset.
 export const STACKED_BAR_CHART_CSS = `
 :where(.sbc,.sbc-theme){
-  --sbc-part-1:#2563eb;--sbc-part-2:#00a383;--sbc-part-3:#8a428e;--sbc-other:#8b929c;
-  --sbc-text:#374151;--sbc-text-muted:#6b7280;--sbc-text-strong:#111827;--sbc-tip-bg:#111827;--sbc-tip-text:#f9fafb;
+  --sbc-part-1:var(--garage-accent,#2563eb);--sbc-part-2:#00a383;--sbc-part-3:#8a428e;--sbc-other:#aeb3ba;
+  --sbc-text:var(--garage-text,#374151);--sbc-text-muted:var(--garage-text-muted,#6b7280);--sbc-text-strong:var(--garage-text-strong,#111827);--sbc-tip-bg:var(--garage-tip-bg,#111827);--sbc-tip-text:var(--garage-tip-text,#f9fafb);
 }
 .sbc{--sbc-x:1;position:relative;font-size:12px;line-height:16px;color:var(--sbc-text);outline:2px solid transparent;outline-offset:2px;-webkit-tap-highlight-color:transparent}
 .sbc:dir(rtl){--sbc-x:-1}
@@ -368,7 +368,12 @@ export const STACKED_BAR_CHART_CSS = `
 .sbc-tip small{font-size:12px;opacity:.75}
 .sbc-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 :where(.sbc-dark .sbc,.sbc.sbc-dark,.sbc-dark .sbc-theme,.sbc-theme.sbc-dark,.dark .sbc,.dark .sbc-theme){
-  --sbc-part-1:#4f8ff7;--sbc-part-2:#14ab8d;--sbc-part-3:#9e4f98;--sbc-other:#9ca3af;
-  --sbc-text:#d1d5db;--sbc-text-muted:#9ca3af;--sbc-text-strong:#f9fafb;--sbc-tip-bg:#f9fafb;--sbc-tip-text:#111827;
+  --sbc-part-1:var(--garage-accent-dark,#4f8ff7);--sbc-part-2:#14ab8d;--sbc-part-3:#9e4f98;--sbc-other:#585e69;
+  --sbc-text:var(--garage-text-dark,#d1d5db);--sbc-text-muted:var(--garage-text-muted-dark,#9ca3af);--sbc-text-strong:var(--garage-text-strong-dark,#f9fafb);--sbc-tip-bg:var(--garage-tip-bg-dark,#f9fafb);--sbc-tip-text:var(--garage-tip-text-dark,#111827);
+}
+@media (forced-colors:active){
+.sbc,.sbc-theme{--sbc-part-1:Highlight!important;--sbc-part-2:CanvasText!important;--sbc-part-3:LinkText!important;--sbc-other:GrayText!important;--sbc-text:CanvasText!important;--sbc-text-muted:CanvasText!important;--sbc-text-strong:CanvasText!important;--sbc-tip-bg:Canvas!important;--sbc-tip-text:CanvasText!important}
+.sbc{forced-color-adjust:none}
+.sbc-tip{outline:1px solid CanvasText}
 }
 `;

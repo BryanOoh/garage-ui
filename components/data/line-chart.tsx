@@ -611,10 +611,10 @@ export function LineChart({ x, series, focus, limit, partialLast = false, events
 // the preset. --lnc-surface is the ring around dots: set it to your background.
 export const LINE_CHART_CSS = `
 :where(.lnc,.lnc-theme){
-  --lnc-grid:#eceef1;--lnc-axis:#c4c8cf;--lnc-line:#8b929c;--lnc-focus:#2563eb;
-  --lnc-limit:#374151;--lnc-crosshair:#9ca3af;--lnc-leader:#c4c8cf;--lnc-event:#c4c8cf;--lnc-surface:#ffffff;
-  --lnc-text:#374151;--lnc-text-muted:#6b7280;--lnc-text-strong:#111827;
-  --lnc-tip-bg:#111827;--lnc-tip-text:#f9fafb;
+  --lnc-grid:var(--garage-grid,#eceef1);--lnc-axis:var(--garage-axis,#c4c8cf);--lnc-line:var(--garage-gray,#8b929c);--lnc-focus:var(--garage-accent,#2563eb);
+  --lnc-limit:var(--garage-text,#374151);--lnc-crosshair:#9ca3af;--lnc-leader:#c4c8cf;--lnc-event:#c4c8cf;--lnc-surface:var(--garage-surface,#ffffff);
+  --lnc-text:var(--garage-text,#374151);--lnc-text-muted:var(--garage-text-muted,#6b7280);--lnc-text-strong:var(--garage-text-strong,#111827);
+  --lnc-tip-bg:var(--garage-tip-bg,#111827);--lnc-tip-text:var(--garage-tip-text,#f9fafb);
 }
 .lnc{
   position:relative;font-size:12px;line-height:1;outline:2px solid transparent;outline-offset:2px;
@@ -646,9 +646,15 @@ export const LINE_CHART_CSS = `
 .lnc .lnc-pill rect{fill:var(--lnc-tip-bg)}
 .lnc .lnc-pill text{fill:var(--lnc-tip-text);font-weight:600}
 :where(.lnc-dark .lnc,.lnc.lnc-dark,.lnc-dark .lnc-theme,.lnc-theme.lnc-dark,.dark .lnc,.dark .lnc-theme){
-  --lnc-grid:#26282c;--lnc-axis:#4b5058;--lnc-line:#6b7280;--lnc-focus:#4f8ff7;
-  --lnc-limit:#d1d5db;--lnc-crosshair:#6b7280;--lnc-leader:#4b5058;--lnc-event:#4b5058;--lnc-surface:#1a1b1e;
-  --lnc-text:#d1d5db;--lnc-text-muted:#9ca3af;--lnc-text-strong:#f9fafb;
-  --lnc-tip-bg:#f9fafb;--lnc-tip-text:#111827;
+  --lnc-grid:var(--garage-grid-dark,#26282c);--lnc-axis:var(--garage-axis-dark,#4b5058);--lnc-line:var(--garage-gray-dark,#6b7280);--lnc-focus:var(--garage-accent-dark,#4f8ff7);
+  --lnc-limit:var(--garage-text-dark,#d1d5db);--lnc-crosshair:#6b7280;--lnc-leader:#4b5058;--lnc-event:#4b5058;--lnc-surface:var(--garage-surface-dark,#1a1b1e);
+  --lnc-text:var(--garage-text-dark,#d1d5db);--lnc-text-muted:var(--garage-text-muted-dark,#9ca3af);--lnc-text-strong:var(--garage-text-strong-dark,#f9fafb);
+  --lnc-tip-bg:var(--garage-tip-bg-dark,#f9fafb);--lnc-tip-text:var(--garage-tip-text-dark,#111827);
+}
+@media (forced-colors:active){
+.lnc,.lnc-theme{--lnc-grid:GrayText!important;--lnc-axis:CanvasText!important;--lnc-line:CanvasText!important;--lnc-focus:Highlight!important;--lnc-limit:CanvasText!important;--lnc-crosshair:CanvasText!important;--lnc-leader:CanvasText!important;--lnc-event:CanvasText!important;--lnc-surface:Canvas!important;--lnc-text:CanvasText!important;--lnc-text-muted:CanvasText!important;--lnc-text-strong:CanvasText!important;--lnc-tip-bg:Canvas!important;--lnc-tip-text:CanvasText!important}
+.lnc{forced-color-adjust:none}
+.lnc-tip{outline:1px solid CanvasText}
+.lnc .lnc-pill rect{stroke:CanvasText}
 }
 `;

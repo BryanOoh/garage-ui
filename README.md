@@ -100,7 +100,7 @@ Every chart on this page runs on mock data.
 <td width="50%" valign="top">
 <a href="https://ui.bryangarage.dev/components/sankey"><picture>
 <source media="(prefers-color-scheme: dark)" srcset=".github/assets/showcase/sankey-dark.gif">
-<img alt="Sankey: a mock monthly pay split into bills, food, savings and fun, with food in the accent and the part of eating out past its budget in red" src=".github/assets/showcase/sankey.gif" width="100%">
+<img alt="Sankey: where a mock month of pay went, split step by step into bills, food, savings and fun, with the part the question asked about in the accent" src=".github/assets/showcase/sankey.gif" width="100%">
 </picture></a>
 <br><a href="https://ui.bryangarage.dev/components/sankey"><b>Sankey</b></a><br>
 <sub>Where an amount went, step by step, with every node named with its value and only the part past a limit in red.</sub>
@@ -137,7 +137,7 @@ Every chart on this page runs on mock data.
 ## What every chart does
 
 - **One file, zero dependencies.** No chart library, no Tailwind requirement, no
-  animation library. Each chart is the one file you see in [`registry/`](registry).
+  animation library. Each chart is the one file you see in [`components/`](components).
 - **Mono by default.** One gray for everything, one accent for what the reader
   should look at, red only for past a limit. Light and dark both ship.
 - **Keyboard and screen readers.** Focus the chart and the arrow keys step through
@@ -155,7 +155,7 @@ Every component needs React and nothing else: no packages to add, no CSS to past
 
 ### Copy the file
 
-Copy a file from [`registry/`](registry) into your project and import it. That is
+Copy a file from [`components/`](components) into your project and import it. That is
 the whole install, and every line is yours to edit.
 
 ### With the shadcn CLI
@@ -201,6 +201,15 @@ No `@` path alias (a new Vite app has none)? Use `src/components` and
   and [`/llms-full.txt`](https://ui.bryangarage.dev/llms-full.txt): what each
   component is for, when to pick something else, its props and its theme
   variables. Point your agent at either one and ask it to answer with a chart.
+- **Skill.** Add the Garage UI skill so your agent picks one of these charts before
+  it draws one by hand:
+
+  ```bash
+  npx skills add BryanOoh/garage-ui
+  ```
+
+  The skill is [`skills/garage-ui`](skills/garage-ui/SKILL.md): which chart answers
+  which question, how to install it, and how to wire it to a tool result.
 
 ## Use
 
@@ -227,11 +236,11 @@ Each chart's page has the full props table, the keyboard map and the theme varia
 ## Components
 
 All 10 components, grouped the same way as on the site. Each name links to
-its live page; the source is `registry/<name>.tsx`.
+its live page; the source is `components/<group>/<name>.tsx`.
 
 | Group | Components | Source |
 | --- | --- | --- |
-| **Data** (10) | [Box plot with limits](https://ui.bryangarage.dev/components/box-plot-with-limits) · [Grouped box plot](https://ui.bryangarage.dev/components/grouped-box-plot) · [Sparkline](https://ui.bryangarage.dev/components/sparkline) · [Bar chart](https://ui.bryangarage.dev/components/bar-chart) · [Stacked bar chart](https://ui.bryangarage.dev/components/stacked-bar-chart) · [Line chart](https://ui.bryangarage.dev/components/line-chart) · [Sankey](https://ui.bryangarage.dev/components/sankey) · [Donut chart](https://ui.bryangarage.dev/components/donut-chart) · [Scatter plot](https://ui.bryangarage.dev/components/scatter-plot) · [Column chart](https://ui.bryangarage.dev/components/column-chart) | [`registry/`](registry) |
+| **Data** (10) | [Box plot with limits](https://ui.bryangarage.dev/components/box-plot-with-limits) · [Grouped box plot](https://ui.bryangarage.dev/components/grouped-box-plot) · [Sparkline](https://ui.bryangarage.dev/components/sparkline) · [Bar chart](https://ui.bryangarage.dev/components/bar-chart) · [Stacked bar chart](https://ui.bryangarage.dev/components/stacked-bar-chart) · [Line chart](https://ui.bryangarage.dev/components/line-chart) · [Sankey](https://ui.bryangarage.dev/components/sankey) · [Donut chart](https://ui.bryangarage.dev/components/donut-chart) · [Scatter plot](https://ui.bryangarage.dev/components/scatter-plot) · [Column chart](https://ui.bryangarage.dev/components/column-chart) | [`data/`](components/data) |
 
 ## Licence
 

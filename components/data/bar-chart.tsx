@@ -279,8 +279,8 @@ export function BarChart({ data = NONE, highlight, limit, sort = "desc", format,
 // the variables; bch-dark, or a shadcn-style .dark ancestor, switches the preset.
 export const BAR_CHART_CSS = `
 :where(.bch,.bch-theme){
-  --bch-bar:#8b929c;--bch-highlight:#2563eb;--bch-over:#dc2626;--bch-limit:#374151;
-  --bch-text:#374151;--bch-text-muted:#6b7280;--bch-text-strong:#111827;--bch-tip-bg:#111827;--bch-tip-text:#f9fafb;
+  --bch-bar:var(--garage-gray,#8b929c);--bch-highlight:var(--garage-accent,#2563eb);--bch-over:var(--garage-over,#dc2626);--bch-limit:var(--garage-text,#374151);
+  --bch-text:var(--garage-text,#374151);--bch-text-muted:var(--garage-text-muted,#6b7280);--bch-text-strong:var(--garage-text-strong,#111827);--bch-tip-bg:var(--garage-tip-bg,#111827);--bch-tip-text:var(--garage-tip-text,#f9fafb);
 }
 .bch{--bch-x:1;position:relative;font-size:12px;line-height:16px;color:var(--bch-text);outline:2px solid transparent;outline-offset:2px;-webkit-tap-highlight-color:transparent}
 .bch:dir(rtl){--bch-x:-1}
@@ -324,7 +324,12 @@ export const BAR_CHART_CSS = `
 .bch-tip small.bch-tip-over{opacity:1}
 .bch-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 :where(.bch-dark .bch,.bch.bch-dark,.bch-dark .bch-theme,.bch-theme.bch-dark,.dark .bch,.dark .bch-theme){
-  --bch-bar:#6b7280;--bch-highlight:#4f8ff7;--bch-over:#ef4444;--bch-limit:#d1d5db;
-  --bch-text:#d1d5db;--bch-text-muted:#9ca3af;--bch-text-strong:#f9fafb;--bch-tip-bg:#f9fafb;--bch-tip-text:#111827;
+  --bch-bar:var(--garage-gray-dark,#6b7280);--bch-highlight:var(--garage-accent-dark,#4f8ff7);--bch-over:var(--garage-over-dark,#ef4444);--bch-limit:var(--garage-text-dark,#d1d5db);
+  --bch-text:var(--garage-text-dark,#d1d5db);--bch-text-muted:var(--garage-text-muted-dark,#9ca3af);--bch-text-strong:var(--garage-text-strong-dark,#f9fafb);--bch-tip-bg:var(--garage-tip-bg-dark,#f9fafb);--bch-tip-text:var(--garage-tip-text-dark,#111827);
+}
+@media (forced-colors:active){
+.bch,.bch-theme{--bch-bar:CanvasText!important;--bch-highlight:Highlight!important;--bch-over:LinkText!important;--bch-limit:CanvasText!important;--bch-text:CanvasText!important;--bch-text-muted:CanvasText!important;--bch-text-strong:CanvasText!important;--bch-tip-bg:Canvas!important;--bch-tip-text:CanvasText!important}
+.bch{forced-color-adjust:none}
+.bch-tip{outline:1px solid CanvasText}
 }
 `;

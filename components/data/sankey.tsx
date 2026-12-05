@@ -456,7 +456,7 @@ export function Sankey({ data = NONE, highlight, path, format, labels, height = 
   const along = onPath(path);
   const isHl = (l: Flow) => marked.includes(l.from) || marked.includes(l.to) || along(l);
   const onWay = (name: string) => marked.includes(name) || !!path?.includes(name);
-  // the path fades along its length: faint where it starts, the accent halfway, strongest where it ends
+  // the path fades along its length: dark blue where it starts, a middle blue halfway, light blue where it ends
   const shade = (name: string) => {
     const t = path!.indexOf(name) / Math.max(1, path!.length - 1);
     return t <= 0.5
@@ -595,18 +595,18 @@ export function Sankey({ data = NONE, highlight, path, format, labels, height = 
 // the question was about. No red: the part past a limit is a few percent of the
 // whole and would draw as a hairline, so the tooltip says it instead. Bands are solid: translucent gray and blue land too
 // close to tell apart. Checked for colour-blind separation in both modes.
-// A path is one blue in three steps: faint where it starts, the accent halfway,
-// strongest where it ends, and each band fades from its start node to its end node.
-// Every step stays far enough from the gray to tell apart (normal vision ΔE 15+),
-// so the start is a saturated light blue, not a pale one. The dark end step is
-// lighter than the accent on purpose: it is the strongest on a dark surface.
+// A path is one blue in three steps: dark where it starts, the accent blue halfway
+// (#2563eb, #4f8ff7 in dark), light where it ends, and each band fades from its start node to its end node.
+// The steps read in order (checked as an ordinal ramp in both modes), and every
+// step stays far enough from the gray to tell apart (normal vision ΔE 15+), so
+// the light end is a saturated light blue, not a pale one.
 // Defaults sit in :where() so any class on the chart (className) can set the
 // variables; snk-dark, or a shadcn-style .dark ancestor, switches the preset.
 // --snk-surface is the gap between bands and the chip behind labels: set it to your background.
 export const SANKEY_CSS = `
 :where(.snk,.snk-theme){
   --snk-band:#aeb3ba;--snk-highlight:color-mix(in srgb,var(--garage-accent,#2563eb) 75%,#fff);--snk-node:#4b5563;--snk-node-highlight:var(--garage-accent,#2563eb);--snk-surface:var(--garage-surface,#ffffff);
-  --snk-path-start:#699bff;--snk-path:#5b8cf0;--snk-path-end:#3b5b9c;
+  --snk-path-start:#1b3478;--snk-path:#2563eb;--snk-path-end:#699bff;
   --snk-text:var(--garage-text,#374151);--snk-text-muted:var(--garage-text-muted,#6b7280);--snk-text-strong:var(--garage-text-strong,#111827);--snk-tip-bg:var(--garage-tip-bg,#111827);--snk-tip-text:var(--garage-tip-text,#f9fafb);
 }
 .snk{position:relative;font-size:12px;line-height:16px;color:var(--snk-text);outline:2px solid transparent;outline-offset:2px;-webkit-tap-highlight-color:transparent}
@@ -644,7 +644,7 @@ export const SANKEY_CSS = `
 .snk-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 :where(.snk-dark .snk,.snk.snk-dark,.snk-dark .snk-theme,.snk-theme.snk-dark,.dark .snk,.dark .snk-theme){
   --snk-band:#5b616c;--snk-highlight:var(--garage-accent-dark,#4f8ff7);--snk-node:#979da7;--snk-node-highlight:var(--garage-accent-dark,#4f8ff7);--snk-surface:var(--garage-surface-dark,#1a1b1e);
-  --snk-path-start:#4a7be6;--snk-path:#4f8ff7;--snk-path-end:#9ec1fb;
+  --snk-path-start:#2448b0;--snk-path:#4f8ff7;--snk-path-end:#c4dafd;
   --snk-text:var(--garage-text-dark,#d1d5db);--snk-text-muted:var(--garage-text-muted-dark,#9ca3af);--snk-text-strong:var(--garage-text-strong-dark,#f9fafb);--snk-tip-bg:var(--garage-tip-bg-dark,#f9fafb);--snk-tip-text:var(--garage-tip-text-dark,#111827);
 }
 @media (forced-colors:active){

@@ -1,0 +1,30 @@
+/* Garage UI: the colours every component shares.
+   This file is optional. A component works without it: each one carries
+   these values as its own defaults. Load the file, or set any of these names
+   on :root or on a parent, to change a colour for every component at once.
+   A name ending in -dark is the value in dark mode; set it too.
+   https://ui.bryangarage.dev */
+:root {
+  --garage-accent: #2563eb;
+  --garage-accent-dark: #4f8ff7;
+  --garage-over: #dc2626;
+  --garage-over-dark: #ef4444;
+  --garage-gray: #8b929c;
+  --garage-gray-dark: #6b7280;
+  --garage-text: #374151;
+  --garage-text-dark: #d1d5db;
+  --garage-text-muted: #6b7280;
+  --garage-text-muted-dark: #9ca3af;
+  --garage-text-strong: #111827;
+  --garage-text-strong-dark: #f9fafb;
+  --garage-surface: #ffffff;
+  --garage-surface-dark: #1a1b1e;
+  --garage-grid: #eceef1;
+  --garage-grid-dark: #26282c;
+  --garage-axis: #c4c8cf;
+  --garage-axis-dark: #4b5058;
+  --garage-tip-bg: #111827;
+  --garage-tip-bg-dark: #f9fafb;
+  --garage-tip-text: #f9fafb;
+  --garage-tip-text-dark: #111827;
+}

@@ -149,7 +149,8 @@ Every chart on this page runs on mock data.
   draws or says, so you can rename or translate it. Colours are CSS variables you
   override with one class. To change a colour on every chart at once, set a
   shared variable: `--garage-accent` for the accent, `--garage-accent-dark` for
-  dark mode.
+  dark mode. [`styles/tokens.css`](styles/tokens.css) lists every shared name with
+  its default. Loading it is optional.
 
 ## Install
 

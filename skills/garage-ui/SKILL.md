@@ -66,6 +66,9 @@ what they mean. Each chart is one `.tsx` file, React only, with zero dependencie
 
 - Colours are CSS variables. For dark mode add the chart's `<prefix>-dark` class, or render it under a `.dark`
   ancestor. To match a brand, override the variables with one class instead of editing colours in the file.
+- To match a brand on every chart at once, set `--garage-accent` on `:root`, and `--garage-accent-dark` for dark
+  mode. `--garage-over`, `--garage-gray` and `--garage-text` work the same way. A colour you choose has not been checked
+  for colour-blind readers, so check it in light and dark.
 - The palette is mono on purpose: one gray, one accent for what the reader should look at, red only for past a
   limit. Do not give every series its own colour.
 - Every word a chart draws or says comes from its `labels` prop. Use it to rename or translate.

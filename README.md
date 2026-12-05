@@ -147,7 +147,9 @@ Every chart on this page runs on mock data.
   nothing overlaps or overflows at 390px or 1280px.
 - **Your words and your colours.** A `labels` prop covers every word a chart
   draws or says, so you can rename or translate it. Colours are CSS variables you
-  override with one class.
+  override with one class. To change a colour on every chart at once, set a
+  shared variable: `--garage-accent` for the accent, `--garage-accent-dark` for
+  dark mode.
 
 ## Install
 

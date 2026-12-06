@@ -1,10 +1,12 @@
-/* Garage UI: the colours every component shares.
+/* Garage UI: the design values every component shares.
    This file is optional. A component works without it: each one carries
    these values as its own defaults. Load the file, or set any of these names
-   on :root or on a parent, to change a colour for every component at once.
-   A name ending in -dark is the value in dark mode; set it too.
+   on :root or on a parent, to change a value for every component at once.
+   Text size and line height are not here: each chart lays its labels out
+   for 12px text, so they stay fixed.
    https://ui.bryangarage.dev */
 :root {
+  /* Colour. A name ending in -dark is the value in dark mode: set it too. */
   --garage-accent: #2563eb;
   --garage-accent-dark: #4f8ff7;
   --garage-over: #dc2626;
@@ -27,4 +29,60 @@
   --garage-tip-bg-dark: #f9fafb;
   --garage-tip-text: #f9fafb;
   --garage-tip-text-dark: #111827;
+
+  /* Type */
+  --garage-weight: 400;
+  --garage-weight-strong: 600;
+  --garage-leading-tip: 1.35;
+
+  /* Shape */
+  --garage-radius: 8px;
+  --garage-radius-mark: 4px;
+  --garage-radius-swatch: 2px;
+  --garage-ring: 2px;
+  --garage-ring-offset: 2px;
+  --garage-swatch: 8px;
+  --garage-swatch-line: 12px;
+  --garage-bar: 16px;
+
+  /* Stroke: lengths, write them with px */
+  --garage-stroke-hair: 1px;
+  --garage-stroke-line: 1.5px;
+  --garage-stroke-strong: 2px;
+  --garage-halo: 4px;
+
+  /* Elevation */
+  --garage-shadow: 0 6px 20px rgba(0,0,0,.18);
+
+  /* Space, on a 4px scale: 4, 8, 12, 16 */
+  --garage-tip-padding: 8px 12px;
+  --garage-tip-gap: 4px;
+  --garage-value-gap: 12px;
+  --garage-tip-offset: 12px;
+  --garage-swatch-gap: 8px;
+  --garage-row-gap: 12px;
+  --garage-label-gap: 4px;
+  --garage-list-gap: 8px;
+  --garage-legend-gap: 16px;
+  --garage-legend-space: 16px;
+
+  /* Size */
+  --garage-tip-min-width: 140px;
+  --garage-tip-max-width: 240px;
+
+  /* Opacity */
+  --garage-dim: .35;
+  --garage-tip-note: .75;
+  --garage-pulse: .35;
+
+  /* Motion */
+  --garage-ease-settle: cubic-bezier(.22,1,.36,1);
+  --garage-ease-draw: cubic-bezier(.65,0,.35,1);
+  --garage-duration-state: .15s;
+  --garage-duration-fade: .35s;
+  --garage-duration-move: .5s;
+  --garage-duration-grow: .7s;
+  --garage-duration-long: .9s;
+  --garage-delay-late: .6s;
+  --garage-duration-pulse: 1.1s;
 }

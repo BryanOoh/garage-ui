@@ -1,7 +1,34 @@
 "use client";
 // Bar chart · MIT License · (c) 2026 Bryan Oh · https://ui.bryangarage.dev/components/bar-chart
 
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+
+/**
+ * Where a tooltip goes beside a mouse pointer: its top left 12px right of and
+ * below the pointer, flipped to the pointer's left, or above it, where the box
+ * would leave the chart, then kept inside. In chart pixels.
+ */
+export function tipAtPointer(p: { x: number; y: number }, box: { w: number; h: number }, area: { w: number; h: number }, gap = 12): { x: number; y: number } {
+  const x = p.x + gap + box.w <= area.w ? p.x + gap : p.x - gap - box.w;
+  const y = p.y + gap + box.h <= area.h ? p.y + gap : p.y - gap - box.h;
+  return { x: Math.max(0, Math.min(x, area.w - box.w)), y: Math.max(0, Math.min(y, area.h - box.h)) };
+}
+
+/** Moves the tooltip beside the mouse pointer (`at`, in client pixels), inside `chart`. With no pointer (a tap, a key) it stays on its target. */
+function followPointer(chart: HTMLElement | null, tip: HTMLElement | null, at: { x: number; y: number } | null) {
+  if (!tip) return;
+  if (!chart || !at) return void delete tip.dataset.follow;
+  tip.dataset.follow = "";
+  const c = chart.getBoundingClientRect();
+  const parent = tip.offsetParent ?? chart;
+  const o = parent.getBoundingClientRect();
+  const p = tipAtPointer({ x: at.x - c.left, y: at.y - c.top }, { w: tip.offsetWidth, h: tip.offsetHeight }, { w: c.width, h: c.height });
+  const left = p.x + c.left - o.left - parent.clientLeft;
+  // --tip-x is an inline-start offset, so on a right-to-left page it counts from the right
+  const rtl = getComputedStyle(tip).direction === "rtl";
+  tip.style.setProperty("--tip-x", `${rtl ? parent.clientWidth - left - tip.offsetWidth : left}px`);
+  tip.style.setProperty("--tip-y", `${p.y + c.top - o.top - parent.clientTop}px`);
+}
 
 export type Bar = { label: string; value: number; /** One more line for the tooltip, like "250 of 2,000 units". */ note?: string };
 export type Sort = "desc" | "asc" | false;
@@ -110,6 +137,14 @@ export function BarChart({ data = NONE, highlight, limit, sort = "desc", format,
   const t = labels ? { ...BAR_CHART_LABELS, ...labels } : BAR_CHART_LABELS;
   const fmt = format ?? plain;
   const wrap = useRef<HTMLDivElement>(null);
+  const tipBox = useRef<HTMLDivElement>(null);
+  // the tooltip follows a mouse pointer; a tap or a key puts it back on its target
+  const mouse = useRef<{ x: number; y: number } | null>(null);
+  const follow = (e: PointerEvent) => {
+    mouse.current = e.pointerType === "mouse" && e.type !== "pointerleave" ? { x: e.clientX, y: e.clientY } : null;
+    followPointer(wrap.current, tipBox.current, mouse.current);
+  };
+  useLayoutEffect(() => followPointer(wrap.current, tipBox.current, mouse.current));
   const list = useRef<HTMLOListElement>(null);
   const tops = useRef(new Map<string, number>());
 
@@ -208,7 +243,10 @@ export function BarChart({ data = NONE, highlight, limit, sort = "desc", format,
       role="group"
       aria-label={t.summary(data, { limit: lv, highlight, sort, format: fmt })}
       tabIndex={0}
-      onKeyDown={onKey}
+      onKeyDown={(e) => { mouse.current = null; onKey(e); }}
+      onPointerMove={follow}
+      onPointerDown={follow}
+      onPointerLeave={follow}
       onBlur={() => setActive(null)}
     >
       <style href="bch-bar-chart" precedence="default">{BAR_CHART_CSS}</style>
@@ -254,7 +292,7 @@ export function BarChart({ data = NONE, highlight, limit, sort = "desc", format,
                 {hasLimit && <i className="bch-tick" style={{ insetInlineStart: `${lim}%` }} />}
               </div>
               {on && (
-                <div className="bch-tip" style={{ insetInlineStart: `clamp(80px, ${v}%, calc(100% - 80px))` }}>
+                <div ref={tipBox} className="bch-tip" style={{ insetInlineStart: `clamp(80px, ${v}%, calc(100% - 80px))` }}>
                   <b>{b.label}</b>
                   <em>{fmt(b.value)}</em>
                   {curNote && <small className={over ? "bch-tip-over" : undefined}>{curNote}</small>}
@@ -318,6 +356,7 @@ export const BAR_CHART_CSS = `
 .bch-tip{position:absolute;z-index:2;bottom:calc(100% + 8px);pointer-events:none;transform:translateX(calc(var(--bch-x) * -50%));
   display:grid;gap:3px;min-width:140px;padding:8px 10px;border-radius:8px;background:var(--bch-tip-bg);color:var(--bch-tip-text);
   font-size:12px;line-height:1.35;white-space:nowrap;box-shadow:0 6px 20px rgba(0,0,0,.18)}
+.bch-tip[data-follow]{inset-inline-start:var(--tip-x)!important;inset-block-start:var(--tip-y)!important;inset-inline-end:auto!important;inset-block-end:auto!important;margin:0!important;transform:none!important;transition:none!important}
 .bch-tip b{font-weight:600}
 .bch-tip em{font-style:normal}
 .bch-tip small{font-size:12px;opacity:.75}

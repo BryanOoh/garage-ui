@@ -22,7 +22,7 @@ function followPointer(chart: HTMLElement | null, tip: HTMLElement | null, at: {
   const c = chart.getBoundingClientRect();
   const parent = tip.offsetParent ?? chart;
   const o = parent.getBoundingClientRect();
-  const p = tipAtPointer({ x: at.x - c.left, y: at.y - c.top }, { w: tip.offsetWidth, h: tip.offsetHeight }, { w: c.width, h: c.height });
+  const p = tipAtPointer({ x: at.x - c.left, y: at.y - c.top }, { w: tip.offsetWidth, h: tip.offsetHeight }, { w: c.width, h: c.height }, pxOf(tip, "--garage-tip-offset", 12));
   const left = p.x + c.left - o.left - parent.clientLeft;
   // --tip-x is an inline-start offset, so on a right-to-left page it counts from the right
   const rtl = getComputedStyle(tip).direction === "rtl";
@@ -210,7 +210,7 @@ export function layout(opts: { parts: readonly Part[]; width: number; size: numb
  * free one, which puts it beside the slice, or over the hole or the far side
  * of the ring. It keeps off the other labels too when there is room.
  */
-export function tipBox(l: ReturnType<typeof layout>, i: number, size: { w: number; h: number }) {
+export function tipBox(l: ReturnType<typeof layout>, i: number, size: { w: number; h: number }, gap = 12) {
   const a = l.arcs[i];
   const outer = l.R + GROW;
   const [px, py] = pt(l.cx, l.cy, outer, a.mid);
@@ -224,7 +224,7 @@ export function tipBox(l: ReturnType<typeof layout>, i: number, size: { w: numbe
   const own = l.labels.filter((b) => b.i === i).map(rect);
   const others = l.labels.filter((b) => b.i !== i).map(rect);
   const hits = (x: number, y: number, [rx, ry, rw, rh]: number[]) => x < rx + rw && x + size.w > rx && y < ry + rh && y + size.h > ry;
-  const want = { x: px - size.w / 2, y: py - size.h - 8 };
+  const want = { x: px - size.w / 2, y: py - size.h - gap };
   const maxX = Math.max(0, l.width - size.w);
   const maxY = Math.max(0, l.height - size.h);
   const steps = (max: number) => [...Array.from({ length: Math.floor(max / 4) + 1 }, (_, k) => k * 4), max];
@@ -242,13 +242,31 @@ export function tipBox(l: ReturnType<typeof layout>, i: number, size: { w: numbe
   return { left: r2(best.left), top: r2(best.top) };
 }
 
+/** The host's font and the two weights the CSS draws with: a --garage-weight token set above the chart wins. */
+type Font = { family: string; regular: string; strong: string };
+const FONT: Font = { family: "sans-serif", regular: "400", strong: "600" };
+function fontOf(el: Element): Font {
+  const cs = getComputedStyle(el);
+  return {
+    family: cs.fontFamily,
+    regular: cs.getPropertyValue("--garage-weight").trim() || FONT.regular,
+    strong: cs.getPropertyValue("--garage-weight-strong").trim() || FONT.strong,
+  };
+}
+
+/** A length token read from the chart, in px, else the default. */
+function pxOf(el: Element | null, name: string, fallback: number): number {
+  const n = el ? parseFloat(getComputedStyle(el).getPropertyValue(name)) : NaN;
+  return Number.isFinite(n) ? n : fallback;
+}
+
 let canvas: CanvasRenderingContext2D | null | undefined;
 /** Text width at 12px in the chart's own font, plus 2px to spare. */
-function measureIn(family: string): Measure {
+function measureIn(font: Font): Measure {
   return (s, bold) => {
     if (canvas === undefined) canvas = typeof document === "undefined" ? null : document.createElement("canvas").getContext("2d");
     if (!canvas) return s.length * 7.5;
-    canvas.font = `${bold ? 600 : 400} 12px ${family}`;
+    canvas.font = `${bold ? font.strong : font.regular} 12px ${font.family}`;
     return canvas.measureText(s).width + 2;
   };
 }
@@ -278,7 +296,7 @@ export function DonutChart({ data = NONE, highlight, max = 5, format, labels, si
   const fmt = format ?? plain;
   const wrap = useRef<HTMLDivElement>(null);
   const mask = `dnc-sweep-${useId().replace(/[^\w-]/g, "")}`;
-  const [family, setFamily] = useState("sans-serif");
+  const [font, setFont] = useState(FONT);
   const [w, setW] = useState(0);
   const [phase, setPhase] = useState<"wait" | "play">("wait");
   const [run, setRun] = useState(0);
@@ -288,7 +306,7 @@ export function DonutChart({ data = NONE, highlight, max = 5, format, labels, si
   useEffect(() => {
     const el = wrap.current;
     if (!el) return;
-    setFamily(getComputedStyle(el).fontFamily);
+    setFont(fontOf(el));
     const ro = new ResizeObserver(([e]) => setW(Math.round(e.contentRect.width)));
     ro.observe(el);
     // the entrance plays once the chart is in view
@@ -317,7 +335,7 @@ export function DonutChart({ data = NONE, highlight, max = 5, format, labels, si
   }, [replayKey]);
 
   const ps = parts(data, { max, highlight, other: t.other });
-  const lay = w > 0 && ps.length ? layout({ parts: ps, width: w, size, measure: measureIn(family) }) : null;
+  const lay = w > 0 && ps.length ? layout({ parts: ps, width: w, size, measure: measureIn(font) }) : null;
   const marked = asList(highlight);
   // with none asked about, every slice keeps its gray step
   const fill = (i: number) => (marked.includes(ps[i].label) ? "var(--dnc-highlight)" : `var(--dnc-${Math.min(i + 1, 5)})`);
@@ -368,7 +386,7 @@ export function DonutChart({ data = NONE, highlight, max = 5, format, labels, si
   useLayoutEffect(() => {
     const el = tipEl.current;
     if (!el || !lay || active == null || !lay.arcs[active]) return;
-    const b = tipBox(lay, active, { w: el.offsetWidth, h: el.offsetHeight });
+    const b = tipBox(lay, active, { w: el.offsetWidth, h: el.offsetHeight }, pxOf(el, "--garage-tip-offset", 12));
     el.style.left = `${b.left}px`;
     el.style.top = `${b.top}px`;
   });
@@ -467,29 +485,29 @@ export const DONUT_CHART_CSS = `
   --dnc-1:#abb1ba;--dnc-2:#969ca6;--dnc-3:#818893;--dnc-4:#6d747f;--dnc-5:#5a616c;--dnc-highlight:var(--garage-accent,#2563eb);--dnc-lead:#9ca3af;
   --dnc-text:var(--garage-text,#374151);--dnc-text-muted:var(--garage-text-muted,#6b7280);--dnc-text-strong:var(--garage-text-strong,#111827);--dnc-tip-bg:var(--garage-tip-bg,#111827);--dnc-tip-text:var(--garage-tip-text,#f9fafb);
 }
-.dnc{position:relative;font-size:12px;line-height:16px;color:var(--dnc-text);outline:2px solid transparent;outline-offset:2px;-webkit-tap-highlight-color:transparent}
-.dnc:focus-visible{box-shadow:0 0 0 2px var(--dnc-highlight);border-radius:8px}
+.dnc{position:relative;font-size:12px;font-weight:var(--garage-weight,400);line-height:16px;color:var(--dnc-text);outline:var(--garage-ring,2px) solid transparent;outline-offset:var(--garage-ring-offset,2px);-webkit-tap-highlight-color:transparent}
+.dnc:focus-visible{box-shadow:0 0 0 var(--garage-ring,2px) var(--dnc-highlight);border-radius:var(--garage-radius,8px)}
 .dnc svg{display:block;margin:0 auto;font:inherit;overflow:visible;touch-action:pan-y}
 .dnc text{font-size:12px;fill:var(--dnc-text)}
-.dnc-share{font-weight:600;fill:var(--dnc-text-strong);color:var(--dnc-text-strong)}
-.dnc-hl .dnc-name{font-weight:600;fill:var(--dnc-text-strong);color:var(--dnc-text-strong)}
-.dnc-lead{fill:none;stroke:var(--dnc-lead);stroke-width:1px}
-.dnc-arc,.dnc-label,.dnc-list li{transition:opacity .15s ease}
-.dnc-arc{transition:opacity .15s ease,fill .15s ease,d .15s cubic-bezier(.22,1,.36,1)}
-.dnc-some .dnc-arc:not(.dnc-on),.dnc-some .dnc-label:not(.dnc-on),.dnc-some .dnc-list li:not(.dnc-on){opacity:.35}
-.dnc-list{display:grid;gap:6px;margin:16px 0 0;padding:0;list-style:none}
-.dnc-list li{display:flex;align-items:baseline;gap:8px}
-.dnc-list i{flex:none;width:8px;height:8px;border-radius:50%;align-self:flex-start;margin-top:4px}
+.dnc-share{font-weight:var(--garage-weight-strong,600);fill:var(--dnc-text-strong);color:var(--dnc-text-strong)}
+.dnc-hl .dnc-name{font-weight:var(--garage-weight-strong,600);fill:var(--dnc-text-strong);color:var(--dnc-text-strong)}
+.dnc-lead{fill:none;stroke:var(--dnc-lead);stroke-width:var(--garage-stroke-hair,1px)}
+.dnc-arc,.dnc-label,.dnc-list li{transition:opacity var(--garage-duration-state,.15s) ease}
+.dnc-arc{transition:opacity var(--garage-duration-state,.15s) ease,fill var(--garage-duration-state,.15s) ease,d var(--garage-duration-state,.15s) var(--garage-ease-settle,cubic-bezier(.22,1,.36,1))}
+.dnc-some .dnc-arc:not(.dnc-on),.dnc-some .dnc-label:not(.dnc-on),.dnc-some .dnc-list li:not(.dnc-on){opacity:var(--garage-dim,.35)}
+.dnc-list{display:grid;gap:var(--garage-list-gap,8px);margin:var(--garage-legend-space,16px) 0 0;padding:0;list-style:none}
+.dnc-list li{display:flex;align-items:baseline;gap:var(--garage-swatch-gap,8px)}
+.dnc-list i{flex:none;width:var(--garage-swatch,8px);height:var(--garage-swatch,8px);border-radius:50%;align-self:flex-start;margin-top:4px}
 .dnc-list .dnc-name{flex:1;min-width:0;overflow-wrap:anywhere}
-.dnc-list small{display:block;font-size:12px;font-weight:400;color:var(--dnc-text-muted)}
+.dnc-list small{display:block;font-size:12px;font-weight:var(--garage-weight,400);color:var(--dnc-text-muted)}
 .dnc-list .dnc-val{flex:none;color:var(--dnc-text-muted)}
 .dnc-list .dnc-share{flex:none;min-width:36px;text-align:end}
 .dnc-sweep{fill:none;stroke:#fff;stroke-dasharray:1 1}
 .dnc-wait .dnc-sweep{stroke-dashoffset:1}
 .dnc-wait .dnc-label,.dnc-wait .dnc-list{opacity:0}
-.dnc-play .dnc-sweep{animation:dnc-sweep .9s cubic-bezier(.65,0,.35,1) both}
+.dnc-play .dnc-sweep{animation:dnc-sweep var(--garage-duration-long,.9s) var(--garage-ease-draw,cubic-bezier(.65,0,.35,1)) both}
 @keyframes dnc-sweep{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
-.dnc-play .dnc-label,.dnc-play .dnc-list{animation:dnc-fade .35s ease .6s both}
+.dnc-play .dnc-label,.dnc-play .dnc-list{animation:dnc-fade var(--garage-duration-fade,.35s) ease var(--garage-delay-late,.6s) both}
 @keyframes dnc-fade{from{opacity:0}to{opacity:1}}
 @media (prefers-reduced-motion:reduce){
   .dnc-wait .dnc-label,.dnc-wait .dnc-list{opacity:1}
@@ -498,20 +516,21 @@ export const DONUT_CHART_CSS = `
   .dnc-arc,.dnc-label,.dnc-list li{transition:none}
 }
 .dnc-tip{position:absolute;z-index:2;pointer-events:none;
-  display:grid;gap:3px;min-width:140px;padding:8px 10px;border-radius:8px;background:var(--dnc-tip-bg);color:var(--dnc-tip-text);
-  font-size:12px;line-height:1.35;white-space:nowrap;box-shadow:0 6px 20px rgba(0,0,0,.18)}
+  display:grid;gap:var(--garage-tip-gap,4px);width:max-content;min-width:var(--garage-tip-min-width,140px);max-width:var(--garage-tip-max-width,240px);padding:var(--garage-tip-padding,8px 12px);border-radius:var(--garage-radius,8px);background:var(--dnc-tip-bg);color:var(--dnc-tip-text);
+  font-size:12px;line-height:var(--garage-leading-tip,1.35);white-space:nowrap;box-shadow:var(--garage-shadow,0 6px 20px rgba(0,0,0,.18))}
 .dnc-tip[data-follow]{inset-inline-start:var(--tip-x)!important;inset-block-start:var(--tip-y)!important;inset-inline-end:auto!important;inset-block-end:auto!important;margin:0!important;transform:none!important;transition:none!important}
-.dnc-tip b{font-weight:600}
+.dnc-tip b{font-weight:var(--garage-weight-strong,600)}
 .dnc-tip em{font-style:normal}
-.dnc-tip small{font-size:12px;opacity:.75}
+.dnc-tip small{font-size:12px;opacity:var(--garage-tip-note,.75);white-space:normal}
 .dnc-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 :where(.dnc-dark .dnc,.dnc.dnc-dark,.dnc-dark .dnc-theme,.dnc-theme.dnc-dark,.dark .dnc,.dark .dnc-theme){
   --dnc-1:#4c525d;--dnc-2:#5d646f;--dnc-3:#6f7681;--dnc-4:#828994;--dnc-5:#979da7;--dnc-highlight:var(--garage-accent-dark,#4f8ff7);--dnc-lead:#6b7280;
   --dnc-text:var(--garage-text-dark,#d1d5db);--dnc-text-muted:var(--garage-text-muted-dark,#9ca3af);--dnc-text-strong:var(--garage-text-strong-dark,#f9fafb);--dnc-tip-bg:var(--garage-tip-bg-dark,#f9fafb);--dnc-tip-text:var(--garage-tip-text-dark,#111827);
 }
 @media (forced-colors:active){
+.dnc{--garage-dim:1!important;--garage-tip-note:1!important}
 .dnc,.dnc-theme{--dnc-1:CanvasText!important;--dnc-2:CanvasText!important;--dnc-3:CanvasText!important;--dnc-4:CanvasText!important;--dnc-5:CanvasText!important;--dnc-highlight:Highlight!important;--dnc-lead:CanvasText!important;--dnc-text:CanvasText!important;--dnc-text-muted:CanvasText!important;--dnc-text-strong:CanvasText!important;--dnc-tip-bg:Canvas!important;--dnc-tip-text:CanvasText!important}
 .dnc{forced-color-adjust:none}
-.dnc-tip{outline:1px solid CanvasText}
+.dnc-tip{outline:var(--garage-stroke-hair,1px) solid CanvasText}
 }
 `;

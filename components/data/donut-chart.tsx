@@ -3,6 +3,33 @@
 
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 
+/**
+ * Where a tooltip goes beside a mouse pointer: its top left 12px right of and
+ * below the pointer, flipped to the pointer's left, or above it, where the box
+ * would leave the chart, then kept inside. In chart pixels.
+ */
+export function tipAtPointer(p: { x: number; y: number }, box: { w: number; h: number }, area: { w: number; h: number }, gap = 12): { x: number; y: number } {
+  const x = p.x + gap + box.w <= area.w ? p.x + gap : p.x - gap - box.w;
+  const y = p.y + gap + box.h <= area.h ? p.y + gap : p.y - gap - box.h;
+  return { x: Math.max(0, Math.min(x, area.w - box.w)), y: Math.max(0, Math.min(y, area.h - box.h)) };
+}
+
+/** Moves the tooltip beside the mouse pointer (`at`, in client pixels), inside `chart`. With no pointer (a tap, a key) it stays on its target. */
+function followPointer(chart: HTMLElement | null, tip: HTMLElement | null, at: { x: number; y: number } | null) {
+  if (!tip) return;
+  if (!chart || !at) return void delete tip.dataset.follow;
+  tip.dataset.follow = "";
+  const c = chart.getBoundingClientRect();
+  const parent = tip.offsetParent ?? chart;
+  const o = parent.getBoundingClientRect();
+  const p = tipAtPointer({ x: at.x - c.left, y: at.y - c.top }, { w: tip.offsetWidth, h: tip.offsetHeight }, { w: c.width, h: c.height });
+  const left = p.x + c.left - o.left - parent.clientLeft;
+  // --tip-x is an inline-start offset, so on a right-to-left page it counts from the right
+  const rtl = getComputedStyle(tip).direction === "rtl";
+  tip.style.setProperty("--tip-x", `${rtl ? parent.clientWidth - left - tip.offsetWidth : left}px`);
+  tip.style.setProperty("--tip-y", `${p.y + c.top - o.top - parent.clientTop}px`);
+}
+
 export type Slice = { label: string; value: number; /** One more line for the tooltip, like "3,940 on yearly billing". */ note?: string };
 /** A slice as drawn: Other carries the names it folded in. */
 export type Part = Slice & { folded?: string[] };
@@ -331,6 +358,13 @@ export function DonutChart({ data = NONE, highlight, max = 5, format, labels, si
   const tip = cur && lay ? tipBox(lay, active!, { w: 150, h: 70 }) : null;
   // once drawn, place it again for its real size
   const tipEl = useRef<HTMLDivElement>(null);
+  // the tooltip follows a mouse pointer; a tap or a key puts it back on its target
+  const mouse = useRef<{ x: number; y: number } | null>(null);
+  const follow = (e: PointerEvent) => {
+    mouse.current = e.pointerType === "mouse" && e.type !== "pointerleave" ? { x: e.clientX, y: e.clientY } : null;
+    followPointer(wrap.current, tipEl.current, mouse.current);
+  };
+  useLayoutEffect(() => followPointer(wrap.current, tipEl.current, mouse.current));
   useLayoutEffect(() => {
     const el = tipEl.current;
     if (!el || !lay || active == null || !lay.arcs[active]) return;
@@ -346,7 +380,10 @@ export function DonutChart({ data = NONE, highlight, max = 5, format, labels, si
       role="group"
       aria-label={t.summary(data, { highlight, format: fmt, max, other: t.other })}
       tabIndex={0}
-      onKeyDown={onKey}
+      onKeyDown={(e) => { mouse.current = null; onKey(e); }}
+      onPointerMove={follow}
+      onPointerDown={follow}
+      onPointerLeave={follow}
       onBlur={() => setActive(null)}
     >
       <style href="dnc-donut-chart" precedence="default">{DONUT_CHART_CSS}</style>
@@ -463,6 +500,7 @@ export const DONUT_CHART_CSS = `
 .dnc-tip{position:absolute;z-index:2;pointer-events:none;
   display:grid;gap:3px;min-width:140px;padding:8px 10px;border-radius:8px;background:var(--dnc-tip-bg);color:var(--dnc-tip-text);
   font-size:12px;line-height:1.35;white-space:nowrap;box-shadow:0 6px 20px rgba(0,0,0,.18)}
+.dnc-tip[data-follow]{inset-inline-start:var(--tip-x)!important;inset-block-start:var(--tip-y)!important;inset-inline-end:auto!important;inset-block-end:auto!important;margin:0!important;transform:none!important;transition:none!important}
 .dnc-tip b{font-weight:600}
 .dnc-tip em{font-style:normal}
 .dnc-tip small{font-size:12px;opacity:.75}

@@ -14,6 +14,12 @@ export function tipAtPointer(p: { x: number; y: number }, box: { w: number; h: n
   return { x: Math.max(0, Math.min(x, area.w - box.w)), y: Math.max(0, Math.min(y, area.h - box.h)) };
 }
 
+/** A length token read from the chart, in px, else the default. */
+function pxOf(el: Element | null, name: string, fallback: number): number {
+  const n = el ? parseFloat(getComputedStyle(el).getPropertyValue(name)) : NaN;
+  return Number.isFinite(n) ? n : fallback;
+}
+
 /** Moves the tooltip beside the mouse pointer (`at`, in client pixels), inside `chart`. With no pointer (a tap, a key) it stays on its target. */
 function followPointer(chart: HTMLElement | null, tip: HTMLElement | null, at: { x: number; y: number } | null) {
   if (!tip) return;
@@ -22,7 +28,7 @@ function followPointer(chart: HTMLElement | null, tip: HTMLElement | null, at: {
   const c = chart.getBoundingClientRect();
   const parent = tip.offsetParent ?? chart;
   const o = parent.getBoundingClientRect();
-  const p = tipAtPointer({ x: at.x - c.left, y: at.y - c.top }, { w: tip.offsetWidth, h: tip.offsetHeight }, { w: c.width, h: c.height });
+  const p = tipAtPointer({ x: at.x - c.left, y: at.y - c.top }, { w: tip.offsetWidth, h: tip.offsetHeight }, { w: c.width, h: c.height }, pxOf(tip, "--garage-tip-offset", 12));
   const left = p.x + c.left - o.left - parent.clientLeft;
   // --tip-x is an inline-start offset, so on a right-to-left page it counts from the right
   const rtl = getComputedStyle(tip).direction === "rtl";
@@ -365,24 +371,24 @@ export const STACKED_BAR_CHART_CSS = `
   --sbc-part-1:var(--garage-accent,#2563eb);--sbc-part-2:#00a383;--sbc-part-3:#8a428e;--sbc-other:#aeb3ba;
   --sbc-text:var(--garage-text,#374151);--sbc-text-muted:var(--garage-text-muted,#6b7280);--sbc-text-strong:var(--garage-text-strong,#111827);--sbc-tip-bg:var(--garage-tip-bg,#111827);--sbc-tip-text:var(--garage-tip-text,#f9fafb);
 }
-.sbc{--sbc-x:1;position:relative;font-size:12px;line-height:16px;color:var(--sbc-text);outline:2px solid transparent;outline-offset:2px;-webkit-tap-highlight-color:transparent}
+.sbc{--sbc-x:1;position:relative;font-size:12px;font-weight:var(--garage-weight,400);line-height:16px;color:var(--sbc-text);outline:var(--garage-ring,2px) solid transparent;outline-offset:var(--garage-ring-offset,2px);-webkit-tap-highlight-color:transparent}
 .sbc:dir(rtl){--sbc-x:-1}
-.sbc:focus-visible{box-shadow:0 0 0 2px var(--sbc-part-1);border-radius:8px}
-.sbc-legend{display:flex;flex-wrap:wrap;gap:6px 16px;margin:0 0 14px;padding:0;list-style:none;color:var(--sbc-text-muted)}
-.sbc-legend li{display:flex;align-items:center;gap:6px}
-.sbc-legend i{flex:none;width:8px;height:8px;border-radius:2px}
-.sbc-rows{display:grid;gap:12px;margin:0;padding:0;list-style:none}
+.sbc:focus-visible{box-shadow:0 0 0 var(--garage-ring,2px) var(--sbc-part-1);border-radius:var(--garage-radius,8px)}
+.sbc-legend{display:flex;flex-wrap:wrap;gap:var(--garage-list-gap,8px) var(--garage-legend-gap,16px);margin:0 0 var(--garage-legend-space,16px);padding:0;list-style:none;color:var(--sbc-text-muted)}
+.sbc-legend li{display:flex;align-items:center;gap:var(--garage-swatch-gap,8px)}
+.sbc-legend i{flex:none;width:var(--garage-swatch,8px);height:var(--garage-swatch,8px);border-radius:var(--garage-radius-swatch,2px)}
+.sbc-rows{display:grid;gap:var(--garage-row-gap,12px);margin:0;padding:0;list-style:none}
 .sbc-row{position:relative}
-.sbc-head{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin-bottom:6px}
+.sbc-head{display:flex;justify-content:space-between;align-items:baseline;gap:var(--garage-value-gap,12px);margin-bottom:var(--garage-label-gap,4px)}
 .sbc-name{min-width:0;overflow-wrap:anywhere}
 .sbc-val{flex:none}
-.sbc-hl .sbc-name,.sbc-hl .sbc-val,.sbc-on .sbc-name{font-weight:600;color:var(--sbc-text-strong)}
-.sbc-bar{position:relative;height:16px;transition:opacity .15s ease}
-.sbc-some .sbc-row:not(.sbc-on) .sbc-bar{opacity:.35}
-.sbc-seg{position:absolute;top:0;bottom:0;inset-inline-start:0;transition:width .5s cubic-bezier(.22,1,.36,1),left .5s cubic-bezier(.22,1,.36,1),right .5s cubic-bezier(.22,1,.36,1)}
-.sbc-end{border-start-end-radius:4px;border-end-end-radius:4px}
+.sbc-hl .sbc-name,.sbc-hl .sbc-val,.sbc-on .sbc-name{font-weight:var(--garage-weight-strong,600);color:var(--sbc-text-strong)}
+.sbc-bar{position:relative;height:var(--garage-bar,16px);transition:opacity var(--garage-duration-state,.15s) ease}
+.sbc-some .sbc-row:not(.sbc-on) .sbc-bar{opacity:var(--garage-dim,.35)}
+.sbc-seg{position:absolute;top:0;bottom:0;inset-inline-start:0;transition:width var(--garage-duration-move,.5s) var(--garage-ease-settle,cubic-bezier(.22,1,.36,1)),left var(--garage-duration-move,.5s) var(--garage-ease-settle,cubic-bezier(.22,1,.36,1)),right var(--garage-duration-move,.5s) var(--garage-ease-settle,cubic-bezier(.22,1,.36,1))}
+.sbc-end{border-start-end-radius:var(--garage-radius-mark,4px);border-end-end-radius:var(--garage-radius-mark,4px)}
 .sbc-wait .sbc-bar{clip-path:inset(0 100% 0 0)}
-.sbc-play .sbc-bar{animation:sbc-grow .7s cubic-bezier(.22,1,.36,1) both}
+.sbc-play .sbc-bar{animation:sbc-grow var(--garage-duration-grow,.7s) var(--garage-ease-settle,cubic-bezier(.22,1,.36,1)) both}
 @keyframes sbc-grow{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0 0 0 0)}}
 .sbc-wait:dir(rtl) .sbc-bar{clip-path:inset(0 0 0 100%)}
 .sbc-play:dir(rtl) .sbc-bar{animation-name:sbc-grow-rtl}
@@ -392,27 +398,28 @@ export const STACKED_BAR_CHART_CSS = `
   .sbc-play .sbc-bar,.sbc-play:dir(rtl) .sbc-bar{animation:none}
   .sbc-bar,.sbc-seg{transition:none}
 }
-.sbc-tip{position:absolute;z-index:2;bottom:calc(100% + 8px);pointer-events:none;transform:translateX(calc(var(--sbc-x) * -50%));
-  display:grid;gap:3px;min-width:160px;padding:8px 10px;border-radius:8px;background:var(--sbc-tip-bg);color:var(--sbc-tip-text);
-  font-size:12px;line-height:1.35;white-space:nowrap;box-shadow:0 6px 20px rgba(0,0,0,.18)}
+.sbc-tip{position:absolute;z-index:2;bottom:calc(100% + var(--garage-tip-offset,12px));pointer-events:none;transform:translateX(calc(var(--sbc-x) * -50%));
+  display:grid;gap:var(--garage-tip-gap,4px);width:max-content;min-width:var(--garage-tip-min-width,140px);max-width:var(--garage-tip-max-width,240px);padding:var(--garage-tip-padding,8px 12px);border-radius:var(--garage-radius,8px);background:var(--sbc-tip-bg);color:var(--sbc-tip-text);
+  font-size:12px;line-height:var(--garage-leading-tip,1.35);white-space:nowrap;box-shadow:var(--garage-shadow,0 6px 20px rgba(0,0,0,.18))}
 .sbc-tip[data-follow]{inset-inline-start:var(--tip-x)!important;inset-block-start:var(--tip-y)!important;inset-inline-end:auto!important;inset-block-end:auto!important;margin:0!important;transform:none!important;transition:none!important}
-.sbc-tip.sbc-tip-below{bottom:auto;top:calc(100% + 8px)}
-.sbc-tip b{font-weight:600}
+.sbc-tip.sbc-tip-below{bottom:auto;top:calc(100% + var(--garage-tip-offset,12px))}
+.sbc-tip b{font-weight:var(--garage-weight-strong,600)}
 .sbc-tip em{font-style:normal}
-.sbc-tip ul{display:grid;grid-template-columns:auto 1fr auto;gap:3px 6px;align-items:center;margin:2px 0 0;padding:0;list-style:none}
+.sbc-tip ul{display:grid;grid-template-columns:auto 1fr auto;gap:var(--garage-tip-gap,4px) var(--garage-swatch-gap,8px);align-items:center;margin:0;padding:0;list-style:none}
 .sbc-tip li{display:contents}
-.sbc-tip li i{width:10px;height:3px;border-radius:2px}
-.sbc-tip li span{opacity:.75}
-.sbc-tip li strong{font-weight:600;text-align:end}
-.sbc-tip small{font-size:12px;opacity:.75}
+.sbc-tip li i{width:var(--garage-swatch,8px);height:var(--garage-swatch,8px);border-radius:var(--garage-radius-swatch,2px)}
+.sbc-tip li span{opacity:var(--garage-tip-note,.75)}
+.sbc-tip li strong{padding-left:calc(var(--garage-value-gap,12px) - var(--garage-swatch-gap,8px));font-weight:var(--garage-weight-strong,600);text-align:end}
+.sbc-tip small{font-size:12px;opacity:var(--garage-tip-note,.75);white-space:normal}
 .sbc-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 :where(.sbc-dark .sbc,.sbc.sbc-dark,.sbc-dark .sbc-theme,.sbc-theme.sbc-dark,.dark .sbc,.dark .sbc-theme){
   --sbc-part-1:var(--garage-accent-dark,#4f8ff7);--sbc-part-2:#14ab8d;--sbc-part-3:#9e4f98;--sbc-other:#585e69;
   --sbc-text:var(--garage-text-dark,#d1d5db);--sbc-text-muted:var(--garage-text-muted-dark,#9ca3af);--sbc-text-strong:var(--garage-text-strong-dark,#f9fafb);--sbc-tip-bg:var(--garage-tip-bg-dark,#f9fafb);--sbc-tip-text:var(--garage-tip-text-dark,#111827);
 }
 @media (forced-colors:active){
+.sbc{--garage-dim:1!important;--garage-tip-note:1!important}
 .sbc,.sbc-theme{--sbc-part-1:Highlight!important;--sbc-part-2:CanvasText!important;--sbc-part-3:LinkText!important;--sbc-other:GrayText!important;--sbc-text:CanvasText!important;--sbc-text-muted:CanvasText!important;--sbc-text-strong:CanvasText!important;--sbc-tip-bg:Canvas!important;--sbc-tip-text:CanvasText!important}
 .sbc{forced-color-adjust:none}
-.sbc-tip{outline:1px solid CanvasText}
+.sbc-tip{outline:var(--garage-stroke-hair,1px) solid CanvasText}
 }
 `;

@@ -22,7 +22,7 @@ function followPointer(chart: HTMLElement | null, tip: HTMLElement | null, at: {
   const c = chart.getBoundingClientRect();
   const parent = tip.offsetParent ?? chart;
   const o = parent.getBoundingClientRect();
-  const p = tipAtPointer({ x: at.x - c.left, y: at.y - c.top }, { w: tip.offsetWidth, h: tip.offsetHeight }, { w: c.width, h: c.height });
+  const p = tipAtPointer({ x: at.x - c.left, y: at.y - c.top }, { w: tip.offsetWidth, h: tip.offsetHeight }, { w: c.width, h: c.height }, pxOf(tip, "--garage-tip-offset", 12));
   const left = p.x + c.left - o.left - parent.clientLeft;
   // --tip-x is an inline-start offset, so on a right-to-left page it counts from the right
   const rtl = getComputedStyle(tip).direction === "rtl";
@@ -301,7 +301,12 @@ export function layout(opts: { flows: readonly Flow[]; width: number; height: nu
 type Box = { x: number; y: number; w: number; h: number };
 const hits = (a: Box, b: Box) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 const cubic = (a: number, b: number, c: number, d: number, t: number) => (1 - t) ** 3 * a + 3 * (1 - t) ** 2 * t * b + 3 * (1 - t) * t * t * c + t ** 3 * d;
-const TIP_GAP = 8;
+const TIP_GAP = 12;
+/** A length token read from the chart, in px, else the default. */
+function pxOf(el: Element | null, name: string, fallback: number): number {
+  const n = el ? parseFloat(getComputedStyle(el).getPropertyValue(name)) : NaN;
+  return Number.isFinite(n) ? n : fallback;
+}
 
 /** A band as 24 boxes along its curve, for keeping the tooltip off it. */
 export function bandBoxes(l: LaidLink): Box[] {
@@ -323,7 +328,7 @@ export function bandBoxes(l: LaidLink): Box[] {
  * inside the chart that covers neither the band nor its two labels, and if it
  * can, no other label either. With no such spot, the one that covers least.
  */
-export function placeTip(lay: { nodes: LaidNode[]; links: LaidLink[]; height: number }, i: number, size: { w: number; h: number }, width: number): { x: number; y: number } {
+export function placeTip(lay: { nodes: LaidNode[]; links: LaidLink[]; height: number }, i: number, size: { w: number; h: number }, width: number, gap = TIP_GAP): { x: number; y: number } {
   const l = lay.links[i];
   const band = bandBoxes(l);
   const chip = (n: LaidNode): Box => ({ x: n.lx - CHIP, y: n.ly, w: n.lw + 2 * CHIP, h: n.lines.length * LINE });
@@ -338,7 +343,7 @@ export function placeTip(lay: { nodes: LaidNode[]; links: LaidLink[]; height: nu
     for (let n = 0; n < 6; n++) {
       const hit = hard.find((b) => hits({ ...p, ...size }, b));
       if (!hit) break;
-      p = { x: p.x, y: dir < 0 ? hit.y - TIP_GAP - size.h : hit.y + hit.h + TIP_GAP };
+      p = { x: p.x, y: dir < 0 ? hit.y - gap - size.h : hit.y + hit.h + gap };
     }
     return p;
   };
@@ -348,13 +353,13 @@ export function placeTip(lay: { nodes: LaidNode[]; links: LaidLink[]; height: nu
       const x = clampX(cubic(l.x0, xm, xm, l.x1, t) - size.w / 2);
       const under = band.filter((b) => b.x < x + size.w && x < b.x + b.w);
       if (!under.length) return [];
-      const y = side === "above" ? Math.min(...under.map((b) => b.y)) - TIP_GAP - size.h : Math.max(...under.map((b) => b.y + b.h)) + TIP_GAP;
+      const y = side === "above" ? Math.min(...under.map((b) => b.y)) - gap - size.h : Math.max(...under.map((b) => b.y + b.h)) + gap;
       return [step({ x, y }, side === "above" ? -1 : 1)];
     }),
   );
   // beside: left of where the band starts or right of where it ends, the side with more room first
   const midY = Math.min(Math.max((l.sy + l.ty) / 2 + l.h / 2 - size.h / 2, 0), Math.max(0, lay.height - size.h));
-  const beside = [{ x: l.x0 - TIP_GAP - size.w, y: midY }, { x: l.x1 + TIP_GAP, y: midY }];
+  const beside = [{ x: l.x0 - gap - size.w, y: midY }, { x: l.x1 + gap, y: midY }];
   if (l.x0 < width - l.x1) beside.reverse();
   for (const group of [...sides, beside]) {
     const ok = group.filter((p) => inside(p) && !cover(p, hard));
@@ -372,13 +377,25 @@ export function stepOrder(l: { links: readonly LaidLink[]; nodes: readonly LaidN
   return [...l.links].sort((a, b) => col.get(a.from)! - col.get(b.from)! || a.sy - b.sy).map((x) => x.i);
 }
 
+/** The host's font and the two weights the CSS draws with: a --garage-weight token set above the chart wins. */
+type Font = { family: string; regular: string; strong: string };
+const FONT: Font = { family: "sans-serif", regular: "400", strong: "600" };
+function fontOf(el: Element): Font {
+  const cs = getComputedStyle(el);
+  return {
+    family: cs.fontFamily,
+    regular: cs.getPropertyValue("--garage-weight").trim() || FONT.regular,
+    strong: cs.getPropertyValue("--garage-weight-strong").trim() || FONT.strong,
+  };
+}
+
 let canvas: CanvasRenderingContext2D | null | undefined;
 /** Text width at 12px in the chart's own font, plus 2px to spare. */
-function measureIn(family: string): Measure {
+function measureIn(font: Font): Measure {
   return (s, bold) => {
     if (canvas === undefined) canvas = document.createElement("canvas").getContext("2d");
     if (!canvas) return s.length * 7;
-    canvas.font = `${bold ? 600 : 400} 12px ${family}`;
+    canvas.font = `${bold ? font.strong : font.regular} 12px ${font.family}`;
     return canvas.measureText(s).width + 2;
   };
 }
@@ -437,7 +454,7 @@ export function Sankey({ data = NONE, highlight, path, format, labels, height = 
   const t = labels ? { ...SANKEY_LABELS, ...labels } : SANKEY_LABELS;
   const fmt = format ?? plain;
   const wrap = useRef<HTMLDivElement>(null);
-  const [family, setFamily] = useState("sans-serif");
+  const [font, setFont] = useState(FONT);
   const [w, setW] = useState(0);
   const [phase, setPhase] = useState<"wait" | "play">("wait");
   const [run, setRun] = useState(0);
@@ -449,7 +466,7 @@ export function Sankey({ data = NONE, highlight, path, format, labels, height = 
   useEffect(() => {
     const el = wrap.current;
     if (!el) return;
-    setFamily(getComputedStyle(el).fontFamily);
+    setFont(fontOf(el));
     const ro = new ResizeObserver(([e]) => setW(Math.round(e.contentRect.width)));
     ro.observe(el);
     // the entrance plays once the chart is in view
@@ -478,7 +495,7 @@ export function Sankey({ data = NONE, highlight, path, format, labels, height = 
   }, [replayKey]);
 
   const flows = clean(data);
-  const lay = w > 0 ? layout({ flows, width: w, height, gap, measure: measureIn(family), format: fmt }) : null;
+  const lay = w > 0 ? layout({ flows, width: w, height, gap, measure: measureIn(font), format: fmt }) : null;
   const marked = asList(highlight);
   const along = onPath(path);
   const isHl = (l: Flow) => marked.includes(l.from) || marked.includes(l.to) || along(l);
@@ -506,11 +523,12 @@ export function Sankey({ data = NONE, highlight, path, format, labels, height = 
     followPointer(wrap.current, tipRef.current, mouse.current);
   };
   useLayoutEffect(() => followPointer(wrap.current, tipRef.current, mouse.current));
-  const [tipSize, setTipSize] = useState({ w: 160, h: 72 });
+  const [tipSize, setTipSize] = useState({ w: 160, h: 72, gap: TIP_GAP });
   useLayoutEffect(() => {
     const el = tipRef.current;
-    if (el && (el.offsetWidth !== tipSize.w || el.offsetHeight !== tipSize.h)) setTipSize({ w: el.offsetWidth, h: el.offsetHeight });
-  }, [cur, tipSize.w, tipSize.h]);
+    const gap = el ? pxOf(el, "--garage-tip-offset", 12) : tipSize.gap;
+    if (el && (el.offsetWidth !== tipSize.w || el.offsetHeight !== tipSize.h || gap !== tipSize.gap)) setTipSize({ w: el.offsetWidth, h: el.offsetHeight, gap });
+  }, [cur, tipSize.w, tipSize.h, tipSize.gap]);
   const src = cur ? lay!.nodes.find((n) => n.name === cur.from)! : null;
   const share = cur && src ? (() => {
     const p = Math.round((cur.value / src.value) * 100);
@@ -536,7 +554,7 @@ export function Sankey({ data = NONE, highlight, path, format, labels, height = 
   };
 
   const cls = ["snk", phase === "wait" ? "snk-wait" : "snk-play", className ?? ""].filter(Boolean).join(" ");
-  const tip = lay && cur ? placeTip(lay, cur.i, tipSize, w) : null;
+  const tip = lay && cur ? placeTip(lay, cur.i, tipSize, w, tipSize.gap) : null;
 
   return (
     <div
@@ -646,26 +664,26 @@ export const SANKEY_CSS = `
   --snk-path-start:#1b3478;--snk-path:#2563eb;--snk-path-end:#699bff;
   --snk-text:var(--garage-text,#374151);--snk-text-muted:var(--garage-text-muted,#6b7280);--snk-text-strong:var(--garage-text-strong,#111827);--snk-tip-bg:var(--garage-tip-bg,#111827);--snk-tip-text:var(--garage-tip-text,#f9fafb);
 }
-.snk{position:relative;font-size:12px;line-height:16px;color:var(--snk-text);outline:2px solid transparent;outline-offset:2px;-webkit-tap-highlight-color:transparent}
-.snk:focus-visible{box-shadow:0 0 0 2px var(--snk-node-highlight);border-radius:8px}
+.snk{position:relative;font-size:12px;font-weight:var(--garage-weight,400);line-height:16px;color:var(--snk-text);outline:var(--garage-ring,2px) solid transparent;outline-offset:var(--garage-ring-offset,2px);-webkit-tap-highlight-color:transparent}
+.snk:focus-visible{box-shadow:0 0 0 var(--garage-ring,2px) var(--snk-node-highlight);border-radius:var(--garage-radius,8px)}
 .snk svg{display:block;font:inherit;touch-action:pan-y}
 .snk text{font-size:12px;fill:var(--snk-text)}
-.snk-chip{fill:var(--snk-surface)}
+.snk-chip{fill:var(--snk-surface);rx:var(--garage-radius-mark,4px)}
 .snk .snk-val{fill:var(--snk-text-muted)}
-.snk .snk-hl .snk-name,.snk text.snk-hl .snk-name{font-weight:600;fill:var(--snk-text-strong)}
-.snk-band{fill:var(--snk-band);stroke:var(--snk-surface);stroke-width:1px;transition:fill .15s ease}
+.snk .snk-hl .snk-name,.snk text.snk-hl .snk-name{font-weight:var(--garage-weight-strong,600);fill:var(--snk-text-strong)}
+.snk-band{fill:var(--snk-band);stroke:var(--snk-surface);stroke-width:var(--garage-stroke-hair,1px);transition:fill var(--garage-duration-state,.15s) ease}
 .snk-hl .snk-band{fill:var(--snk-highlight)}
-.snk-link,.snk text,.snk-node{transition:opacity .15s ease}
-.snk-some .snk-link:not(.snk-on){opacity:.15}
-.snk-some text:not(.snk-end){opacity:.4}
-.snk-some .snk-node:not(.snk-end){opacity:.35}
+.snk-link,.snk text,.snk-node{transition:opacity var(--garage-duration-state,.15s) ease}
+.snk-some .snk-link:not(.snk-on){opacity:var(--garage-dim,.35)}
+.snk-some text:not(.snk-end){opacity:var(--garage-dim,.35)}
+.snk-some .snk-node:not(.snk-end){opacity:var(--garage-dim,.35)}
 .snk-some .snk-on .snk-band{fill:var(--snk-highlight)}
 .snk-some .snk-node.snk-end{fill:var(--snk-node-highlight)}
-.snk text.snk-end .snk-name{font-weight:600;fill:var(--snk-text-strong)}
+.snk text.snk-end .snk-name{font-weight:var(--garage-weight-strong,600);fill:var(--snk-text-strong)}
 .snk-node{fill:var(--snk-node)}
 .snk-node.snk-hl{fill:var(--snk-node-highlight)}
 .snk-wait svg{clip-path:inset(0 100% 0 0)}
-.snk-play svg{animation:snk-grow .9s cubic-bezier(.22,1,.36,1) both}
+.snk-play svg{animation:snk-grow var(--garage-duration-long,.9s) var(--garage-ease-settle,cubic-bezier(.22,1,.36,1)) both}
 @keyframes snk-grow{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0 0 0 0)}}
 @media (prefers-reduced-motion:reduce){
   .snk-wait svg{clip-path:none}
@@ -673,12 +691,12 @@ export const SANKEY_CSS = `
   .snk-band,.snk-link{transition:none}
 }
 .snk-tip{position:absolute;z-index:2;pointer-events:none;
-  display:grid;gap:3px;min-width:140px;padding:8px 10px;border-radius:8px;background:var(--snk-tip-bg);color:var(--snk-tip-text);
-  font-size:12px;line-height:1.35;white-space:nowrap;box-shadow:0 6px 20px rgba(0,0,0,.18)}
+  display:grid;gap:var(--garage-tip-gap,4px);width:max-content;min-width:var(--garage-tip-min-width,140px);max-width:var(--garage-tip-max-width,240px);padding:var(--garage-tip-padding,8px 12px);border-radius:var(--garage-radius,8px);background:var(--snk-tip-bg);color:var(--snk-tip-text);
+  font-size:12px;line-height:var(--garage-leading-tip,1.35);white-space:nowrap;box-shadow:var(--garage-shadow,0 6px 20px rgba(0,0,0,.18))}
 .snk-tip[data-follow]{inset-inline-start:var(--tip-x)!important;inset-block-start:var(--tip-y)!important;inset-inline-end:auto!important;inset-block-end:auto!important;margin:0!important;transform:none!important;transition:none!important}
-.snk-tip b{font-weight:600}
+.snk-tip b{font-weight:var(--garage-weight-strong,600)}
 .snk-tip em{font-style:normal}
-.snk-tip small{font-size:12px;opacity:.75}
+.snk-tip small{font-size:12px;opacity:var(--garage-tip-note,.75);white-space:normal}
 .snk-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 :where(.snk-dark .snk,.snk.snk-dark,.snk-dark .snk-theme,.snk-theme.snk-dark,.dark .snk,.dark .snk-theme){
   --snk-band:#5b616c;--snk-highlight:var(--garage-accent-dark,#4f8ff7);--snk-node:#979da7;--snk-node-highlight:var(--garage-accent-dark,#4f8ff7);--snk-surface:var(--garage-surface-dark,#1a1b1e);
@@ -686,8 +704,9 @@ export const SANKEY_CSS = `
   --snk-text:var(--garage-text-dark,#d1d5db);--snk-text-muted:var(--garage-text-muted-dark,#9ca3af);--snk-text-strong:var(--garage-text-strong-dark,#f9fafb);--snk-tip-bg:var(--garage-tip-bg-dark,#f9fafb);--snk-tip-text:var(--garage-tip-text-dark,#111827);
 }
 @media (forced-colors:active){
+.snk{--garage-dim:1!important;--garage-tip-note:1!important}
 .snk,.snk-theme{--snk-band:GrayText!important;--snk-highlight:Highlight!important;--snk-node:CanvasText!important;--snk-node-highlight:Highlight!important;--snk-surface:Canvas!important;--snk-path-start:Highlight!important;--snk-path:Highlight!important;--snk-path-end:Highlight!important;--snk-text:CanvasText!important;--snk-text-muted:CanvasText!important;--snk-text-strong:CanvasText!important;--snk-tip-bg:Canvas!important;--snk-tip-text:CanvasText!important}
 .snk{forced-color-adjust:none}
-.snk-tip{outline:1px solid CanvasText}
+.snk-tip{outline:var(--garage-stroke-hair,1px) solid CanvasText}
 }
 `;

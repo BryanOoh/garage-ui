@@ -271,7 +271,7 @@ export const SPARKLINE_CSS = `
 }
 .spk{display:inline-block;flex:none;width:auto;height:.75em;max-width:100%;vertical-align:baseline;overflow:visible;fill:none}
 .spk-line{stroke:var(--spk-line);stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;
-  animation:spk-draw .7s cubic-bezier(.65,0,.35,1) backwards}
+  animation:spk-draw var(--garage-duration-grow,.7s) var(--garage-ease-draw,cubic-bezier(.65,0,.35,1)) backwards}
 .spk-limit{stroke:var(--spk-limit);stroke-width:.75;stroke-dasharray:1.5 1.5}
 .spk-dot{fill:var(--spk-focus)}
 .spk-dot.spk-past{fill:var(--spk-over)}
@@ -283,7 +283,7 @@ export const SPARKLINE_CSS = `
 .spk-sr{position:absolute;width:.0625em;height:.0625em;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .spk-s-line{stop-color:var(--spk-line)}
 .spk-s-over{stop-color:var(--spk-over)}
-.spk-late{animation:spk-fade .35s ease .55s backwards}
+.spk-late{animation:spk-fade var(--garage-duration-fade,.35s) ease var(--garage-delay-late,.6s) backwards}
 @keyframes spk-draw{from{stroke-dasharray:1 1;stroke-dashoffset:1}to{stroke-dasharray:1 1;stroke-dashoffset:0}}
 @keyframes spk-fade{from{opacity:0}}
 @media (prefers-reduced-motion:reduce){.spk-line,.spk-late{animation:none}}

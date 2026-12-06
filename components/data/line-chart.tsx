@@ -1,7 +1,34 @@
 "use client";
 // Line chart · MIT License · (c) 2026 Bryan Oh · https://ui.bryangarage.dev/components/line-chart
 
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+
+/**
+ * Where a tooltip goes beside a mouse pointer: its top left 12px right of and
+ * below the pointer, flipped to the pointer's left, or above it, where the box
+ * would leave the chart, then kept inside. In chart pixels.
+ */
+export function tipAtPointer(p: { x: number; y: number }, box: { w: number; h: number }, area: { w: number; h: number }, gap = 12): { x: number; y: number } {
+  const x = p.x + gap + box.w <= area.w ? p.x + gap : p.x - gap - box.w;
+  const y = p.y + gap + box.h <= area.h ? p.y + gap : p.y - gap - box.h;
+  return { x: Math.max(0, Math.min(x, area.w - box.w)), y: Math.max(0, Math.min(y, area.h - box.h)) };
+}
+
+/** Moves the tooltip beside the mouse pointer (`at`, in client pixels), inside `chart`. With no pointer (a tap, a key) it stays on its target. */
+function followPointer(chart: HTMLElement | null, tip: HTMLElement | null, at: { x: number; y: number } | null) {
+  if (!tip) return;
+  if (!chart || !at) return void delete tip.dataset.follow;
+  tip.dataset.follow = "";
+  const c = chart.getBoundingClientRect();
+  const parent = tip.offsetParent ?? chart;
+  const o = parent.getBoundingClientRect();
+  const p = tipAtPointer({ x: at.x - c.left, y: at.y - c.top }, { w: tip.offsetWidth, h: tip.offsetHeight }, { w: c.width, h: c.height });
+  const left = p.x + c.left - o.left - parent.clientLeft;
+  // --tip-x is an inline-start offset, so on a right-to-left page it counts from the right
+  const rtl = getComputedStyle(tip).direction === "rtl";
+  tip.style.setProperty("--tip-x", `${rtl ? parent.clientWidth - left - tip.offsetWidth : left}px`);
+  tip.style.setProperty("--tip-y", `${p.y + c.top - o.top - parent.clientTop}px`);
+}
 
 export type Series = { name: string; values: readonly (number | null)[] };
 /** A limit line. side "upper" (the default): above it is past the limit. "lower": below it is. */
@@ -343,6 +370,14 @@ function useGlide(target: Model, still: boolean): Model {
 export function LineChart({ x, series, focus, limit, partialLast = false, events, format, labels, height = 240, className, replayKey = 0 }: LineChartProps) {
   const t = labels ? { ...LINE_CHART_LABELS, ...labels } : LINE_CHART_LABELS;
   const wrap = useRef<HTMLDivElement>(null);
+  const tipBox = useRef<HTMLDivElement>(null);
+  // the tooltip follows a mouse pointer; a tap or a key puts it back on its target
+  const mouse = useRef<{ x: number; y: number } | null>(null);
+  const follow = (e: PointerEvent) => {
+    mouse.current = e.pointerType === "mouse" && e.type !== "pointerleave" ? { x: e.clientX, y: e.clientY } : null;
+    followPointer(wrap.current, tipBox.current, mouse.current);
+  };
+  useLayoutEffect(() => followPointer(wrap.current, tipBox.current, mouse.current));
   const [family, setFamily] = useState("sans-serif");
   const [w, setW] = useState(0);
   const [still, setStill] = useState(false);
@@ -481,7 +516,10 @@ export function LineChart({ x, series, focus, limit, partialLast = false, events
   const cls = ["lnc", phase === "wait" && !still ? "lnc-wait" : "", phase === "play" && !still ? "lnc-play" : "", className ?? ""].filter(Boolean).join(" ");
 
   return (
-    <div ref={wrap} className={cls} style={{ height }} role="group" aria-label={label} tabIndex={0} onKeyDown={onKey} onBlur={() => setActive(null)}>
+    <div ref={wrap} className={cls} style={{ height }} role="group" aria-label={label} tabIndex={0} onKeyDown={(e) => { mouse.current = null; onKey(e); }}
+      onPointerMove={follow}
+      onPointerDown={follow}
+      onPointerLeave={follow} onBlur={() => setActive(null)}>
       <style href="lnc-line-chart" precedence="default">{LINE_CHART_CSS}</style>
       {lay && (
         <svg
@@ -553,7 +591,7 @@ export function LineChart({ x, series, focus, limit, partialLast = false, events
         </svg>
       )}
       {lay && cur != null && (
-        <div
+        <div ref={tipBox}
           className="lnc-tip"
           style={{
             left: tipLeft,
@@ -637,6 +675,7 @@ export const LINE_CHART_CSS = `
 .lnc-tip{position:absolute;z-index:2;pointer-events:none;
   display:grid;gap:5px;padding:8px 10px;border-radius:8px;background:var(--lnc-tip-bg);color:var(--lnc-tip-text);
   font-size:12px;line-height:1.35;white-space:nowrap;box-shadow:0 6px 20px rgba(0,0,0,.18)}
+.lnc-tip[data-follow]{inset-inline-start:var(--tip-x)!important;inset-block-start:var(--tip-y)!important;inset-inline-end:auto!important;inset-block-end:auto!important;margin:0!important;transform:none!important;transition:none!important}
 .lnc-tip b{font-weight:600}
 .lnc-tip span{display:flex;align-items:center;gap:8px}
 .lnc-tip i{flex:none;width:12px;height:2px;border-radius:1px}

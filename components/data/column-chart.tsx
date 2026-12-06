@@ -14,6 +14,12 @@ export function tipAtPointer(p: { x: number; y: number }, box: { w: number; h: n
   return { x: Math.max(0, Math.min(x, area.w - box.w)), y: Math.max(0, Math.min(y, area.h - box.h)) };
 }
 
+/** A length token read from the chart, in px, else the default. */
+function pxOf(el: Element | null, name: string, fallback: number): number {
+  const n = el ? parseFloat(getComputedStyle(el).getPropertyValue(name)) : NaN;
+  return Number.isFinite(n) ? n : fallback;
+}
+
 /** Moves the tooltip beside the mouse pointer (`at`, in client pixels), inside `chart`. With no pointer (a tap, a key) it stays on its target. */
 function followPointer(chart: HTMLElement | null, tip: HTMLElement | null, at: { x: number; y: number } | null) {
   if (!tip) return;
@@ -22,7 +28,7 @@ function followPointer(chart: HTMLElement | null, tip: HTMLElement | null, at: {
   const c = chart.getBoundingClientRect();
   const parent = tip.offsetParent ?? chart;
   const o = parent.getBoundingClientRect();
-  const p = tipAtPointer({ x: at.x - c.left, y: at.y - c.top }, { w: tip.offsetWidth, h: tip.offsetHeight }, { w: c.width, h: c.height });
+  const p = tipAtPointer({ x: at.x - c.left, y: at.y - c.top }, { w: tip.offsetWidth, h: tip.offsetHeight }, { w: c.width, h: c.height }, pxOf(tip, "--garage-tip-offset", 12));
   const left = p.x + c.left - o.left - parent.clientLeft;
   // --tip-x is an inline-start offset, so on a right-to-left page it counts from the right
   const rtl = getComputedStyle(tip).direction === "rtl";
@@ -210,13 +216,25 @@ export type ColumnChartProps = {
   replayKey?: number;
 };
 
+/** The host's font and the two weights the CSS draws with: a --garage-weight token set above the chart wins. */
+type Font = { family: string; regular: string; strong: string };
+const FONT: Font = { family: "sans-serif", regular: "400", strong: "600" };
+function fontOf(el: Element): Font {
+  const cs = getComputedStyle(el);
+  return {
+    family: cs.fontFamily,
+    regular: cs.getPropertyValue("--garage-weight").trim() || FONT.regular,
+    strong: cs.getPropertyValue("--garage-weight-strong").trim() || FONT.strong,
+  };
+}
+
 let canvas: CanvasRenderingContext2D | null | undefined;
 /** Text width at 12px in the chart's own font, plus 2px to spare. */
-function measureIn(family: string): Measure {
+function measureIn(font: Font): Measure {
   return (s, bold) => {
     if (canvas === undefined) canvas = document.createElement("canvas").getContext("2d");
     if (!canvas) return s.length * 7;
-    canvas.font = `${bold ? 600 : 400} 12px ${family}`;
+    canvas.font = `${bold ? font.strong : font.regular} 12px ${font.family}`;
     return canvas.measureText(s).width + 2;
   };
 }
@@ -235,7 +253,7 @@ export function ColumnChart({ data = NONE, highlight, limit, format, labels, hei
     followPointer(wrap.current, tipBox.current, mouse.current);
   };
   useLayoutEffect(() => followPointer(wrap.current, tipBox.current, mouse.current));
-  const [family, setFamily] = useState("sans-serif");
+  const [font, setFont] = useState(FONT);
   const [w, setW] = useState(0);
   const [phase, setPhase] = useState<"wait" | "play" | "done">("wait");
   const [run, setRun] = useState(0);
@@ -245,7 +263,7 @@ export function ColumnChart({ data = NONE, highlight, limit, format, labels, hei
   useEffect(() => {
     const el = wrap.current;
     if (!el) return;
-    setFamily(getComputedStyle(el).fontFamily);
+    setFont(fontOf(el));
     const ro = new ResizeObserver(([e]) => setW(Math.round(e.contentRect.width)));
     ro.observe(el);
     // the entrance plays once the chart is in view
@@ -286,7 +304,7 @@ export function ColumnChart({ data = NONE, highlight, limit, format, labels, hei
   // gray only means "not the one asked about": with none asked about, every column takes the accent
   const none = !data.some((d) => marked.includes(d.label));
   const cur = active != null && active < n ? active : null;
-  const lay = w > 0 ? layout({ data, marked, limit: lv, width: w, height, measure: measureIn(family), format: fmt, limitWord: t.limit, active: cur }) : null;
+  const lay = w > 0 ? layout({ data, marked, limit: lv, width: w, height, measure: measureIn(font), format: fmt, limitWord: t.limit, active: cur }) : null;
   const curP = cur != null ? data[cur] : null;
   const curNote = curP && isNum(curP.value) ? limitNote(curP.value, lv, fmt, t) : "";
   const curVal = curP ? (isNum(curP.value) ? fmt(curP.value) : t.noValue) : "";
@@ -412,31 +430,31 @@ export const COLUMN_CHART_CSS = `
   --cch-grid:var(--garage-grid,#eceef1);--cch-axis:var(--garage-axis,#c4c8cf);--cch-surface:var(--garage-surface,#ffffff);
   --cch-text:var(--garage-text,#374151);--cch-text-muted:var(--garage-text-muted,#6b7280);--cch-text-strong:var(--garage-text-strong,#111827);--cch-tip-bg:var(--garage-tip-bg,#111827);--cch-tip-text:var(--garage-tip-text,#f9fafb);
 }
-.cch{--cch-x:1;position:relative;font-size:12px;line-height:16px;color:var(--cch-text);outline:2px solid transparent;outline-offset:2px;-webkit-tap-highlight-color:transparent}
+.cch{--cch-x:1;position:relative;font-size:12px;font-weight:var(--garage-weight,400);line-height:16px;color:var(--cch-text);outline:var(--garage-ring,2px) solid transparent;outline-offset:var(--garage-ring-offset,2px);-webkit-tap-highlight-color:transparent}
 .cch:dir(rtl){--cch-x:-1}
-.cch:focus-visible{box-shadow:0 0 0 2px var(--cch-highlight);border-radius:8px}
+.cch:focus-visible{box-shadow:0 0 0 var(--garage-ring,2px) var(--cch-highlight);border-radius:var(--garage-radius,8px)}
 .cch-plot{position:absolute;inset:0;touch-action:pan-y}
 .cch-plot i,.cch-plot span{position:absolute;display:block}
-.cch-grid,.cch-base,.cch-limit{inset-inline-end:0;height:0;border-top:1px solid var(--cch-grid)}
+.cch-grid,.cch-base,.cch-limit{inset-inline-end:0;height:0;border-top:var(--garage-stroke-hair,1px) solid var(--cch-grid)}
 .cch-base{border-top-color:var(--cch-axis)}
-.cch-limit{border-top:1px dashed var(--cch-limit)}
+.cch-limit{border-top:var(--garage-stroke-hair,1px) dashed var(--cch-limit)}
 .cch-y{inset-inline-start:0;transform:translateY(-50%);text-align:end;white-space:nowrap;color:var(--cch-text-muted);font-variant-numeric:tabular-nums}
-.cch-plot .cch-limit-name{color:var(--cch-text-strong);font-weight:600;font-variant-numeric:normal}
+.cch-plot .cch-limit-name{color:var(--cch-text-strong);font-weight:var(--garage-weight-strong,600);font-variant-numeric:normal}
 .cch-x,.cch-val{text-align:center;white-space:nowrap;color:var(--cch-text-muted)}
-.cch-val{color:var(--cch-text);background:var(--cch-surface);border-radius:4px}
-.cch-plot .cch-strong{font-weight:600;color:var(--cch-text-strong)}
+.cch-val{color:var(--cch-text);background:var(--cch-surface);border-radius:var(--garage-radius-mark,4px)}
+.cch-plot .cch-strong{font-weight:var(--garage-weight-strong,600);color:var(--cch-text-strong)}
 .cch-plot .cch-pill{line-height:20px;border-radius:10px;background:var(--cch-tip-bg);color:var(--cch-tip-text)}
-.cch-col{position:absolute;transform-origin:bottom;transition:opacity .15s ease,top .5s cubic-bezier(.22,1,.36,1),height .5s cubic-bezier(.22,1,.36,1),inset-inline-start .5s cubic-bezier(.22,1,.36,1),width .5s cubic-bezier(.22,1,.36,1)}
-.cch-some .cch-col:not(.cch-on){opacity:.35}
-.cch-col i{inset-inline:0;transition:height .5s cubic-bezier(.22,1,.36,1)}
-.cch-in{bottom:0;background:var(--cch-column);border-radius:4px 4px 0 0}
+.cch-col{position:absolute;transform-origin:bottom;transition:opacity var(--garage-duration-state,.15s) ease,top var(--garage-duration-move,.5s) var(--garage-ease-settle,cubic-bezier(.22,1,.36,1)),height var(--garage-duration-move,.5s) var(--garage-ease-settle,cubic-bezier(.22,1,.36,1)),inset-inline-start var(--garage-duration-move,.5s) var(--garage-ease-settle,cubic-bezier(.22,1,.36,1)),width var(--garage-duration-move,.5s) var(--garage-ease-settle,cubic-bezier(.22,1,.36,1))}
+.cch-some .cch-col:not(.cch-on){opacity:var(--garage-dim,.35)}
+.cch-col i{inset-inline:0;transition:height var(--garage-duration-move,.5s) var(--garage-ease-settle,cubic-bezier(.22,1,.36,1))}
+.cch-in{bottom:0;background:var(--cch-column);border-radius:var(--garage-radius-mark,4px) var(--garage-radius-mark,4px) 0 0}
 .cch-hl .cch-in,.cch-all .cch-in{background:var(--cch-highlight)}
 .cch-in.cch-cut{border-radius:0}
-.cch-over{top:0;background:var(--cch-over);border-radius:4px 4px 0 0}
+.cch-over{top:0;background:var(--cch-over);border-radius:var(--garage-radius-mark,4px) var(--garage-radius-mark,4px) 0 0}
 .cch-wait .cch-col{transform:scaleY(0)}
 .cch-wait .cch-late{opacity:0}
-.cch-play .cch-col{animation:cch-grow .7s cubic-bezier(.22,1,.36,1) both}
-.cch-play .cch-late{animation:cch-fade .35s ease .7s both}
+.cch-play .cch-col{animation:cch-grow var(--garage-duration-grow,.7s) var(--garage-ease-settle,cubic-bezier(.22,1,.36,1)) both}
+.cch-play .cch-late{animation:cch-fade var(--garage-duration-fade,.35s) ease var(--garage-delay-late,.6s) both}
 @keyframes cch-grow{from{transform:scaleY(0)}to{transform:none}}
 @keyframes cch-fade{from{opacity:0}}
 @media (prefers-reduced-motion:reduce){
@@ -445,14 +463,14 @@ export const COLUMN_CHART_CSS = `
   .cch-play .cch-col,.cch-play .cch-late{animation:none}
   .cch-col,.cch-col i{transition:none}
 }
-.cch-tip{position:absolute;z-index:2;pointer-events:none;transform:translateX(calc(var(--cch-x) * 8px));
-  display:grid;gap:3px;min-width:120px;padding:8px 10px;border-radius:8px;background:var(--cch-tip-bg);color:var(--cch-tip-text);
-  font-size:12px;line-height:1.35;white-space:nowrap;box-shadow:0 6px 20px rgba(0,0,0,.18)}
+.cch-tip{position:absolute;z-index:2;pointer-events:none;transform:translateX(calc(var(--cch-x) * var(--garage-tip-offset,12px)));
+  display:grid;gap:var(--garage-tip-gap,4px);width:max-content;min-width:var(--garage-tip-min-width,140px);max-width:var(--garage-tip-max-width,240px);padding:var(--garage-tip-padding,8px 12px);border-radius:var(--garage-radius,8px);background:var(--cch-tip-bg);color:var(--cch-tip-text);
+  font-size:12px;line-height:var(--garage-leading-tip,1.35);white-space:nowrap;box-shadow:var(--garage-shadow,0 6px 20px rgba(0,0,0,.18))}
 .cch-tip[data-follow]{inset-inline-start:var(--tip-x)!important;inset-block-start:var(--tip-y)!important;inset-inline-end:auto!important;inset-block-end:auto!important;margin:0!important;transform:none!important;transition:none!important}
-.cch-tip.cch-flip{transform:translateX(calc(var(--cch-x) * (-100% - 8px)))}
-.cch-tip b{font-weight:600}
+.cch-tip.cch-flip{transform:translateX(calc(var(--cch-x) * (-100% - var(--garage-tip-offset,12px))))}
+.cch-tip b{font-weight:var(--garage-weight-strong,600)}
 .cch-tip em{font-style:normal}
-.cch-tip small{font-size:12px;opacity:.75}
+.cch-tip small{font-size:12px;opacity:var(--garage-tip-note,.75);white-space:normal}
 .cch-tip small.cch-tip-over{opacity:1}
 .cch-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 :where(.cch-dark .cch,.cch.cch-dark,.cch-dark .cch-theme,.cch-theme.cch-dark,.dark .cch,.dark .cch-theme){
@@ -461,9 +479,10 @@ export const COLUMN_CHART_CSS = `
   --cch-text:var(--garage-text-dark,#d1d5db);--cch-text-muted:var(--garage-text-muted-dark,#9ca3af);--cch-text-strong:var(--garage-text-strong-dark,#f9fafb);--cch-tip-bg:var(--garage-tip-bg-dark,#f9fafb);--cch-tip-text:var(--garage-tip-text-dark,#111827);
 }
 @media (forced-colors:active){
+.cch{--garage-dim:1!important;--garage-tip-note:1!important}
 .cch,.cch-theme{--cch-column:CanvasText!important;--cch-highlight:Highlight!important;--cch-over:LinkText!important;--cch-limit:CanvasText!important;--cch-grid:GrayText!important;--cch-axis:CanvasText!important;--cch-surface:Canvas!important;--cch-text:CanvasText!important;--cch-text-muted:CanvasText!important;--cch-text-strong:CanvasText!important;--cch-tip-bg:Canvas!important;--cch-tip-text:CanvasText!important}
 .cch{forced-color-adjust:none}
-.cch-tip{outline:1px solid CanvasText}
-.cch-plot .cch-pill{outline:1px solid CanvasText}
+.cch-tip{outline:var(--garage-stroke-hair,1px) solid CanvasText}
+.cch-plot .cch-pill{outline:var(--garage-stroke-hair,1px) solid CanvasText}
 }
 `;

@@ -14,6 +14,12 @@ export function tipAtPointer(p: { x: number; y: number }, box: { w: number; h: n
   return { x: Math.max(0, Math.min(x, area.w - box.w)), y: Math.max(0, Math.min(y, area.h - box.h)) };
 }
 
+/** A length token read from the chart, in px, else the default. */
+function pxOf(el: Element | null, name: string, fallback: number): number {
+  const n = el ? parseFloat(getComputedStyle(el).getPropertyValue(name)) : NaN;
+  return Number.isFinite(n) ? n : fallback;
+}
+
 /** Moves the tooltip beside the mouse pointer (`at`, in client pixels), inside `chart`. With no pointer (a tap, a key) it stays on its target. */
 function followPointer(chart: HTMLElement | null, tip: HTMLElement | null, at: { x: number; y: number } | null) {
   if (!tip) return;
@@ -22,7 +28,7 @@ function followPointer(chart: HTMLElement | null, tip: HTMLElement | null, at: {
   const c = chart.getBoundingClientRect();
   const parent = tip.offsetParent ?? chart;
   const o = parent.getBoundingClientRect();
-  const p = tipAtPointer({ x: at.x - c.left, y: at.y - c.top }, { w: tip.offsetWidth, h: tip.offsetHeight }, { w: c.width, h: c.height });
+  const p = tipAtPointer({ x: at.x - c.left, y: at.y - c.top }, { w: tip.offsetWidth, h: tip.offsetHeight }, { w: c.width, h: c.height }, pxOf(tip, "--garage-tip-offset", 12));
   const left = p.x + c.left - o.left - parent.clientLeft;
   // --tip-x is an inline-start offset, so on a right-to-left page it counts from the right
   const rtl = getComputedStyle(tip).direction === "rtl";
@@ -312,14 +318,53 @@ export type LineChartProps = {
 };
 
 const GLIDE_MS = 500;
+/** A curve token read from the chart (cubic-bezier() or linear), as progress over time from 0 to 1. */
+function curveOf(el: Element | null, name: string, fallback: string): (x: number) => number {
+  const v = (el ? getComputedStyle(el).getPropertyValue(name).trim() : "") || fallback;
+  if (v === "linear" || v.startsWith("linear(")) return (x) => x;
+  const named: Record<string, string> = { ease: "cubic-bezier(.25,.1,.25,1)", "ease-in": "cubic-bezier(.42,0,1,1)", "ease-out": "cubic-bezier(0,0,.58,1)", "ease-in-out": "cubic-bezier(.42,0,.58,1)" };
+  const p = (named[v] ?? v).match(/^cubic-bezier\(([^)]*)\)$/)?.[1].split(",").map(Number);
+  if (!p || p.length !== 4 || p.some((n) => !Number.isFinite(n))) return curveOf(null, name, fallback);
+  const [x1, y1, x2, y2] = p;
+  const at = (a: number, b: number, t: number) => 3 * a * (1 - t) * (1 - t) * t + 3 * b * (1 - t) * t * t + t * t * t;
+  const slope = (a: number, b: number, t: number) => 3 * a * (1 - t) * (1 - t) + 6 * (b - a) * (1 - t) * t + 3 * (1 - b) * t * t;
+  return (x) => {
+    let t = x;
+    for (let i = 0; i < 8; i++) {
+      const d = slope(x1, x2, t);
+      if (Math.abs(d) < 1e-6) break;
+      t = Math.min(1, Math.max(0, t - (at(x1, x2, t) - x) / d));
+    }
+    return at(y1, y2, t);
+  };
+}
+const SETTLE = "cubic-bezier(.22,1,.36,1)";
+/** A duration token read from the chart ("0.5s" or "500ms"), else the default. */
+function msOf(el: Element | null, name: string, fallback: number): number {
+  const v = el ? getComputedStyle(el).getPropertyValue(name).trim() : "";
+  const n = parseFloat(v);
+  return Number.isFinite(n) ? (v.endsWith("ms") ? n : n * 1000) : fallback;
+}
+
+/** The host's font and the two weights the CSS draws with: a --garage-weight token set above the chart wins. */
+type Font = { family: string; regular: string; strong: string };
+const FONT: Font = { family: "sans-serif", regular: "400", strong: "600" };
+function fontOf(el: Element): Font {
+  const cs = getComputedStyle(el);
+  return {
+    family: cs.fontFamily,
+    regular: cs.getPropertyValue("--garage-weight").trim() || FONT.regular,
+    strong: cs.getPropertyValue("--garage-weight-strong").trim() || FONT.strong,
+  };
+}
 
 let canvas: CanvasRenderingContext2D | null | undefined;
 /** Text width at 12px in the chart's own font, plus 2px to spare. */
-function measureIn(family: string): Measure {
+function measureIn(font: Font): Measure {
   return (s, bold) => {
     if (canvas === undefined) canvas = document.createElement("canvas").getContext("2d");
     if (!canvas) return s.length * 7;
-    canvas.font = `${bold ? 600 : 400} 12px ${family}`;
+    canvas.font = `${bold ? font.strong : font.regular} 12px ${font.family}`;
     return canvas.measureText(s).width + 2;
   };
 }
@@ -342,7 +387,7 @@ function mixModel(a: Model, b: Model, t: number): Model {
 }
 
 /** New data glides from what is on screen. */
-function useGlide(target: Model, still: boolean): Model {
+function useGlide(target: Model, still: boolean, el: { current: Element | null }): Model {
   const [shown, setShown] = useState(target);
   const from = useRef(target);
   useEffect(() => {
@@ -352,18 +397,21 @@ function useGlide(target: Model, still: boolean): Model {
     }
     const start = from.current;
     if (start === target) return;
+    // at least 1ms, so a 0s token lands on the next frame instead of dividing by zero
+    const ms = Math.max(1, msOf(el.current, "--garage-duration-move", GLIDE_MS));
+    const ease = curveOf(el.current, "--garage-ease-settle", SETTLE);
     const t0 = performance.now();
     let raf = 0;
     const step = (now: number) => {
-      const k = Math.min(1, (now - t0) / GLIDE_MS);
-      const m = k === 1 ? target : mixModel(start, target, 1 - Math.pow(1 - k, 3));
+      const k = Math.min(1, Math.max(0, (now - t0) / ms));
+      const m = k === 1 ? target : mixModel(start, target, ease(k));
       from.current = m;
       setShown(m);
       if (k < 1) raf = requestAnimationFrame(step);
     };
     raf = requestAnimationFrame(step);
     return () => cancelAnimationFrame(raf);
-  }, [target, still]);
+  }, [target, still, el]);
   return still ? target : shown;
 }
 
@@ -378,7 +426,7 @@ export function LineChart({ x, series, focus, limit, partialLast = false, events
     followPointer(wrap.current, tipBox.current, mouse.current);
   };
   useLayoutEffect(() => followPointer(wrap.current, tipBox.current, mouse.current));
-  const [family, setFamily] = useState("sans-serif");
+  const [font, setFont] = useState(FONT);
   const [w, setW] = useState(0);
   const [still, setStill] = useState(false);
   const [phase, setPhase] = useState<"wait" | "play" | "done">("wait");
@@ -396,12 +444,12 @@ export function LineChart({ x, series, focus, limit, partialLast = false, events
     setTargetKey(key);
     setTarget(make());
   }
-  const m = useGlide(target, still);
+  const m = useGlide(target, still, wrap);
 
   useEffect(() => {
     const el = wrap.current;
     if (!el) return;
-    setFamily(getComputedStyle(el).fontFamily);
+    setFont(fontOf(el));
     const ro = new ResizeObserver(([e]) => setW(Math.round(e.contentRect.width)));
     ro.observe(el);
     const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -441,7 +489,7 @@ export function LineChart({ x, series, focus, limit, partialLast = false, events
   }, [replayKey]);
 
   // Measured text, so labels never collide.
-  const measure = measureIn(family);
+  const measure = measureIn(font);
 
   const all = target.series.flatMap((s) => s.values.filter(isNum));
   const labelDp = decimalsOf(target.limit ? [...all, target.limit.value] : all);
@@ -461,7 +509,7 @@ export function LineChart({ x, series, focus, limit, partialLast = false, events
     const open = partialLast && i === n - 1;
     return (
       <circle key={`${className ?? "on"}${k}-${i}`} className={className} cx={lay!.xAt(i)} cy={lay!.yAt(v)} r={r}
-        fill={open ? "var(--lnc-surface)" : c} stroke={open ? c : "var(--lnc-surface)"} strokeWidth={2} />
+        fill={open ? "var(--lnc-surface)" : c} stroke={open ? c : "var(--lnc-surface)"} style={{ strokeWidth: "var(--garage-stroke-strong,2px)" }} />
     );
   };
 
@@ -534,12 +582,12 @@ export function LineChart({ x, series, focus, limit, partialLast = false, events
           <g key={run}>
             {lay.yTicks.map((k) => (
               <g key={k.v}>
-                <line x1={lay.L} x2={lay.R} y1={k.y} y2={k.y} stroke={k.v === 0 ? "var(--lnc-axis)" : "var(--lnc-grid)"} strokeWidth={1} shapeRendering="crispEdges" />
+                <line x1={lay.L} x2={lay.R} y1={k.y} y2={k.y} stroke={k.v === 0 ? "var(--lnc-axis)" : "var(--lnc-grid)"} style={{ strokeWidth: "var(--garage-stroke-hair,1px)" }} shapeRendering="crispEdges" />
                 <text className="lnc-num lnc-y" x={lay.L - 8} y={k.y} dy="0.32em" textAnchor="end">{k.text}</text>
               </g>
             ))}
             {lay.xTicks.map((k) => (
-              <text key={k.i} className="lnc-num" x={k.x} y={lay.B + 20} textAnchor="middle" opacity={covered(k.x, k.text) ? 0 : 1}>{k.text}</text>
+              <text key={k.i} className="lnc-num lnc-x" x={k.x} y={lay.B + 20} textAnchor="middle" opacity={covered(k.x, k.text) ? 0 : 1}>{k.text}</text>
             ))}
             {pill && cur != null && (
               <g className="lnc-pill">
@@ -548,23 +596,23 @@ export function LineChart({ x, series, focus, limit, partialLast = false, events
               </g>
             )}
             {lay.limitY != null && (
-              <line x1={lay.L} x2={lay.R} y1={lay.limitY} y2={lay.limitY} stroke="var(--lnc-limit)" strokeWidth={1} strokeDasharray="4 3" className="lnc-late" />
+              <line x1={lay.L} x2={lay.R} y1={lay.limitY} y2={lay.limitY} stroke="var(--lnc-limit)" style={{ strokeWidth: "var(--garage-stroke-hair,1px)" }} strokeDasharray="4 3" className="lnc-late" />
             )}
             {lay.events.map((e) => (
               <g key={`e${e.i}`} className="lnc-late">
-                <line x1={e.x} x2={e.x} y1={4} y2={lay.B} stroke="var(--lnc-event)" strokeWidth={1} shapeRendering="crispEdges" />
+                <line x1={e.x} x2={e.x} y1={4} y2={lay.B} stroke="var(--lnc-event)" style={{ strokeWidth: "var(--garage-stroke-hair,1px)" }} shapeRendering="crispEdges" />
                 {e.text && <text className="lnc-num" x={e.x + 5} y={12} dy="0.32em">{e.text}</text>}
               </g>
             ))}
             {cur != null && (
-              <line x1={lay.xAt(cur)} x2={lay.xAt(cur)} y1={lay.T} y2={lay.B} stroke="var(--lnc-crosshair)" strokeWidth={1} shapeRendering="crispEdges" />
+              <line x1={lay.xAt(cur)} x2={lay.xAt(cur)} y1={lay.T} y2={lay.B} stroke="var(--lnc-crosshair)" style={{ strokeWidth: "var(--garage-stroke-hair,1px)" }} shapeRendering="crispEdges" />
             )}
             {order.map((k) => (
-              <path key={k} className="lnc-line" d={lay.paths[k]} pathLength={1} fill="none" stroke={colour(k)} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
+              <path key={k} className="lnc-line" d={lay.paths[k]} pathLength={1} fill="none" stroke={colour(k)} style={{ strokeWidth: "var(--garage-stroke-strong,2px)" }} strokeLinejoin="round" strokeLinecap="round" />
             ))}
             {order.map((k) =>
               lay.tails[k] ? (
-                <path key={`t${k}`} className="lnc-late" d={lay.tails[k]} fill="none" stroke={colour(k)} strokeWidth={2} strokeDasharray="3 4" strokeLinecap="round" />
+                <path key={`t${k}`} className="lnc-late" d={lay.tails[k]} fill="none" stroke={colour(k)} style={{ strokeWidth: "var(--garage-stroke-strong,2px)" }} strokeDasharray="3 4" strokeLinecap="round" />
               ) : null,
             )}
             {order.flatMap((k) =>
@@ -580,7 +628,7 @@ export function LineChart({ x, series, focus, limit, partialLast = false, events
             {lay.ends.map((e) => (
               <g key={e.key} className="lnc-late">
                 {(Math.abs(e.y - e.py) > 4 || e.px < lay.R - 1) && (
-                  <polyline points={`${Math.min(e.px + 7, lay.R + 6)},${e.py} ${lay.R + 6},${e.py} ${lay.R + 10},${e.y}`} fill="none" stroke="var(--lnc-leader)" strokeWidth={1} />
+                  <polyline points={`${Math.min(e.px + 7, lay.R + 6)},${e.py} ${lay.R + 6},${e.py} ${lay.R + 10},${e.y}`} fill="none" stroke="var(--lnc-leader)" style={{ strokeWidth: "var(--garage-stroke-hair,1px)" }} />
                 )}
                 <text x={lay.R + 12} y={e.y} dy="0.32em" className={e.series < 0 ? "lnc-name" : undefined}>
                   <tspan className={e.series < 0 ? undefined : "lnc-strong"}>{e.name}</tspan> {e.value}
@@ -596,7 +644,7 @@ export function LineChart({ x, series, focus, limit, partialLast = false, events
           style={{
             left: tipLeft,
             top: tipBelow ? lay.B : lay.T,
-            transform: `translate(${tipRight ? "calc(-100% - 12px)" : "12px"},${tipBelow ? "-100%" : "0"})`,
+            transform: `translate(${tipRight ? "calc(-100% - var(--garage-tip-offset,12px))" : "var(--garage-tip-offset,12px)"},${tipBelow ? "-100%" : "0"})`,
           }}
           aria-hidden="true"
         >
@@ -655,35 +703,35 @@ export const LINE_CHART_CSS = `
   --lnc-tip-bg:var(--garage-tip-bg,#111827);--lnc-tip-text:var(--garage-tip-text,#f9fafb);
 }
 .lnc{
-  position:relative;font-size:12px;line-height:1;outline:2px solid transparent;outline-offset:2px;
+  position:relative;font-size:12px;font-weight:var(--garage-weight,400);line-height:16px;outline:var(--garage-ring,2px) solid transparent;outline-offset:var(--garage-ring-offset,2px);
   -webkit-tap-highlight-color:transparent;
 }
-.lnc:focus-visible{box-shadow:0 0 0 2px var(--lnc-focus);border-radius:8px}
+.lnc:focus-visible{box-shadow:0 0 0 var(--garage-ring,2px) var(--lnc-focus);border-radius:var(--garage-radius,8px)}
 .lnc svg{display:block;overflow:visible;font:inherit;touch-action:pan-y}
 .lnc text{font-size:12px;fill:var(--lnc-text)}
 .lnc .lnc-num{fill:var(--lnc-text-muted)}
-.lnc .lnc-y{font-variant-numeric:tabular-nums}
+.lnc .lnc-y,.lnc .lnc-x{font-variant-numeric:tabular-nums}
 .lnc .lnc-name{fill:var(--lnc-text-muted)}
-.lnc .lnc-strong{font-weight:600;fill:var(--lnc-text-strong)}
+.lnc .lnc-strong{font-weight:var(--garage-weight-strong,600);fill:var(--lnc-text-strong)}
 .lnc-wait .lnc-line{stroke-dasharray:1 1;stroke-dashoffset:1}
 .lnc-wait .lnc-late{opacity:0}
-.lnc-play .lnc-line{stroke-dasharray:1 1;animation:lnc-draw .9s cubic-bezier(.65,0,.35,1) both}
-.lnc-play .lnc-late{animation:lnc-fade .35s ease .7s both}
+.lnc-play .lnc-line{stroke-dasharray:1 1;animation:lnc-draw var(--garage-duration-long,.9s) var(--garage-ease-draw,cubic-bezier(.65,0,.35,1)) both}
+.lnc-play .lnc-late{animation:lnc-fade var(--garage-duration-fade,.35s) ease var(--garage-delay-late,.6s) both}
 @keyframes lnc-draw{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
 @keyframes lnc-fade{from{opacity:0}}
 @media (prefers-reduced-motion:reduce){.lnc-play .lnc-line,.lnc-play .lnc-late{animation:none}}
 .lnc-tip{position:absolute;z-index:2;pointer-events:none;
-  display:grid;gap:5px;padding:8px 10px;border-radius:8px;background:var(--lnc-tip-bg);color:var(--lnc-tip-text);
-  font-size:12px;line-height:1.35;white-space:nowrap;box-shadow:0 6px 20px rgba(0,0,0,.18)}
+  display:grid;gap:var(--garage-tip-gap,4px);width:max-content;min-width:var(--garage-tip-min-width,140px);max-width:var(--garage-tip-max-width,240px);padding:var(--garage-tip-padding,8px 12px);border-radius:var(--garage-radius,8px);background:var(--lnc-tip-bg);color:var(--lnc-tip-text);
+  font-size:12px;line-height:var(--garage-leading-tip,1.35);white-space:nowrap;box-shadow:var(--garage-shadow,0 6px 20px rgba(0,0,0,.18))}
 .lnc-tip[data-follow]{inset-inline-start:var(--tip-x)!important;inset-block-start:var(--tip-y)!important;inset-inline-end:auto!important;inset-block-end:auto!important;margin:0!important;transform:none!important;transition:none!important}
-.lnc-tip b{font-weight:600}
-.lnc-tip span{display:flex;align-items:center;gap:8px}
-.lnc-tip i{flex:none;width:12px;height:2px;border-radius:1px}
-.lnc-tip em{margin-left:auto;padding-left:12px;font-style:normal;font-weight:600}
-.lnc-tip small{font-size:12px;opacity:.7}
+.lnc-tip b{font-weight:var(--garage-weight-strong,600)}
+.lnc-tip span{display:flex;align-items:center;gap:var(--garage-swatch-gap,8px)}
+.lnc-tip i{flex:none;width:var(--garage-swatch-line,12px);height:var(--garage-stroke-strong,2px);border-radius:calc(var(--garage-stroke-strong,2px) / 2)}
+.lnc-tip em{margin-left:auto;padding-left:var(--garage-value-gap,12px);font-style:normal;font-weight:var(--garage-weight-strong,600)}
+.lnc-tip small{font-size:12px;opacity:var(--garage-tip-note,.75);white-space:normal}
 .lnc-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .lnc .lnc-pill rect{fill:var(--lnc-tip-bg)}
-.lnc .lnc-pill text{fill:var(--lnc-tip-text);font-weight:600}
+.lnc .lnc-pill text{fill:var(--lnc-tip-text);font-weight:var(--garage-weight-strong,600)}
 :where(.lnc-dark .lnc,.lnc.lnc-dark,.lnc-dark .lnc-theme,.lnc-theme.lnc-dark,.dark .lnc,.dark .lnc-theme){
   --lnc-grid:var(--garage-grid-dark,#26282c);--lnc-axis:var(--garage-axis-dark,#4b5058);--lnc-line:var(--garage-gray-dark,#6b7280);--lnc-focus:var(--garage-accent-dark,#4f8ff7);
   --lnc-limit:var(--garage-text-dark,#d1d5db);--lnc-crosshair:#6b7280;--lnc-leader:#4b5058;--lnc-event:#4b5058;--lnc-surface:var(--garage-surface-dark,#1a1b1e);
@@ -691,9 +739,10 @@ export const LINE_CHART_CSS = `
   --lnc-tip-bg:var(--garage-tip-bg-dark,#f9fafb);--lnc-tip-text:var(--garage-tip-text-dark,#111827);
 }
 @media (forced-colors:active){
+.lnc{--garage-tip-note:1!important}
 .lnc,.lnc-theme{--lnc-grid:GrayText!important;--lnc-axis:CanvasText!important;--lnc-line:CanvasText!important;--lnc-focus:Highlight!important;--lnc-limit:CanvasText!important;--lnc-crosshair:CanvasText!important;--lnc-leader:CanvasText!important;--lnc-event:CanvasText!important;--lnc-surface:Canvas!important;--lnc-text:CanvasText!important;--lnc-text-muted:CanvasText!important;--lnc-text-strong:CanvasText!important;--lnc-tip-bg:Canvas!important;--lnc-tip-text:CanvasText!important}
 .lnc{forced-color-adjust:none}
-.lnc-tip{outline:1px solid CanvasText}
+.lnc-tip{outline:var(--garage-stroke-hair,1px) solid CanvasText}
 .lnc .lnc-pill rect{stroke:CanvasText}
 }
 `;

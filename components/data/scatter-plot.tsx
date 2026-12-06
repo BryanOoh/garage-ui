@@ -14,6 +14,12 @@ export function tipAtPointer(p: { x: number; y: number }, box: { w: number; h: n
   return { x: Math.max(0, Math.min(x, area.w - box.w)), y: Math.max(0, Math.min(y, area.h - box.h)) };
 }
 
+/** A length token read from the chart, in px, else the default. */
+function pxOf(el: Element | null, name: string, fallback: number): number {
+  const n = el ? parseFloat(getComputedStyle(el).getPropertyValue(name)) : NaN;
+  return Number.isFinite(n) ? n : fallback;
+}
+
 /** Moves the tooltip beside the mouse pointer (`at`, in client pixels), inside `chart`. With no pointer (a tap, a key) it stays on its target. */
 function followPointer(chart: HTMLElement | null, tip: HTMLElement | null, at: { x: number; y: number } | null) {
   if (!tip) return;
@@ -22,7 +28,7 @@ function followPointer(chart: HTMLElement | null, tip: HTMLElement | null, at: {
   const c = chart.getBoundingClientRect();
   const parent = tip.offsetParent ?? chart;
   const o = parent.getBoundingClientRect();
-  const p = tipAtPointer({ x: at.x - c.left, y: at.y - c.top }, { w: tip.offsetWidth, h: tip.offsetHeight }, { w: c.width, h: c.height });
+  const p = tipAtPointer({ x: at.x - c.left, y: at.y - c.top }, { w: tip.offsetWidth, h: tip.offsetHeight }, { w: c.width, h: c.height }, pxOf(tip, "--garage-tip-offset", 12));
   const left = p.x + c.left - o.left - parent.clientLeft;
   // --tip-x is an inline-start offset, so on a right-to-left page it counts from the right
   const rtl = getComputedStyle(tip).direction === "rtl";
@@ -395,15 +401,54 @@ export type ScatterPlotProps = {
 };
 
 const GLIDE_MS = 500;
+/** A curve token read from the chart (cubic-bezier() or linear), as progress over time from 0 to 1. */
+function curveOf(el: Element | null, name: string, fallback: string): (x: number) => number {
+  const v = (el ? getComputedStyle(el).getPropertyValue(name).trim() : "") || fallback;
+  if (v === "linear" || v.startsWith("linear(")) return (x) => x;
+  const named: Record<string, string> = { ease: "cubic-bezier(.25,.1,.25,1)", "ease-in": "cubic-bezier(.42,0,1,1)", "ease-out": "cubic-bezier(0,0,.58,1)", "ease-in-out": "cubic-bezier(.42,0,.58,1)" };
+  const p = (named[v] ?? v).match(/^cubic-bezier\(([^)]*)\)$/)?.[1].split(",").map(Number);
+  if (!p || p.length !== 4 || p.some((n) => !Number.isFinite(n))) return curveOf(null, name, fallback);
+  const [x1, y1, x2, y2] = p;
+  const at = (a: number, b: number, t: number) => 3 * a * (1 - t) * (1 - t) * t + 3 * b * (1 - t) * t * t + t * t * t;
+  const slope = (a: number, b: number, t: number) => 3 * a * (1 - t) * (1 - t) + 6 * (b - a) * (1 - t) * t + 3 * (1 - b) * t * t;
+  return (x) => {
+    let t = x;
+    for (let i = 0; i < 8; i++) {
+      const d = slope(x1, x2, t);
+      if (Math.abs(d) < 1e-6) break;
+      t = Math.min(1, Math.max(0, t - (at(x1, x2, t) - x) / d));
+    }
+    return at(y1, y2, t);
+  };
+}
+const SETTLE = "cubic-bezier(.22,1,.36,1)";
+/** A duration token read from the chart ("0.5s" or "500ms"), else the default. */
+function msOf(el: Element | null, name: string, fallback: number): number {
+  const v = el ? getComputedStyle(el).getPropertyValue(name).trim() : "";
+  const n = parseFloat(v);
+  return Number.isFinite(n) ? (v.endsWith("ms") ? n : n * 1000) : fallback;
+}
 const REACH = 24; // hover picks the nearest point within this many pixels
+
+/** The host's font and the two weights the CSS draws with: a --garage-weight token set above the chart wins. */
+type Font = { family: string; regular: string; strong: string };
+const FONT: Font = { family: "sans-serif", regular: "400", strong: "600" };
+function fontOf(el: Element): Font {
+  const cs = getComputedStyle(el);
+  return {
+    family: cs.fontFamily,
+    regular: cs.getPropertyValue("--garage-weight").trim() || FONT.regular,
+    strong: cs.getPropertyValue("--garage-weight-strong").trim() || FONT.strong,
+  };
+}
 
 let canvas: CanvasRenderingContext2D | null | undefined;
 /** Text width at 12px in the chart's own font, plus 2px to spare. */
-function measureIn(family: string): Measure {
+function measureIn(font: Font): Measure {
   return (s, bold) => {
     if (canvas === undefined) canvas = document.createElement("canvas").getContext("2d");
     if (!canvas) return s.length * 7;
-    canvas.font = `${bold ? 600 : 400} 12px ${family}`;
+    canvas.font = `${bold ? font.strong : font.regular} 12px ${font.family}`;
     return canvas.measureText(s).width + 2;
   };
 }
@@ -419,7 +464,7 @@ function mixModel(a: Model, b: Model, t: number): Model {
 }
 
 /** New data glides from what is on screen. */
-function useGlide(target: Model, still: boolean): Model {
+function useGlide(target: Model, still: boolean, el: { current: Element | null }): Model {
   const [shown, setShown] = useState(target);
   const from = useRef(target);
   useEffect(() => {
@@ -429,18 +474,21 @@ function useGlide(target: Model, still: boolean): Model {
     }
     const start = from.current;
     if (start === target) return;
+    // at least 1ms, so a 0s token lands on the next frame instead of dividing by zero
+    const ms = Math.max(1, msOf(el.current, "--garage-duration-move", GLIDE_MS));
+    const ease = curveOf(el.current, "--garage-ease-settle", SETTLE);
     const t0 = performance.now();
     let raf = 0;
     const step = (now: number) => {
-      const k = Math.min(1, (now - t0) / GLIDE_MS);
-      const m = k === 1 ? target : mixModel(start, target, 1 - Math.pow(1 - k, 3));
+      const k = Math.min(1, Math.max(0, (now - t0) / ms));
+      const m = k === 1 ? target : mixModel(start, target, ease(k));
       from.current = m;
       setShown(m);
       if (k < 1) raf = requestAnimationFrame(step);
     };
     raf = requestAnimationFrame(step);
     return () => cancelAnimationFrame(raf);
-  }, [target, still]);
+  }, [target, still, el]);
   return still ? target : shown;
 }
 
@@ -455,7 +503,7 @@ export function ScatterPlot({ data, xName = "x", yName = "y", highlight, limit, 
     followPointer(wrap.current, tipBox.current, mouse.current);
   };
   useLayoutEffect(() => followPointer(wrap.current, tipBox.current, mouse.current));
-  const [family, setFamily] = useState("sans-serif");
+  const [font, setFont] = useState(FONT);
   const [w, setW] = useState(0);
   const [still, setStill] = useState(false);
   const [phase, setPhase] = useState<"wait" | "play" | "done">("wait");
@@ -473,12 +521,12 @@ export function ScatterPlot({ data, xName = "x", yName = "y", highlight, limit, 
     setTargetKey(key);
     setTarget(make());
   }
-  const m = useGlide(target, still);
+  const m = useGlide(target, still, wrap);
 
   useEffect(() => {
     const el = wrap.current;
     if (!el) return;
-    setFamily(getComputedStyle(el).fontFamily);
+    setFont(fontOf(el));
     const ro = new ResizeObserver(([e]) => setW(Math.round(e.contentRect.width)));
     ro.observe(el);
     const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -518,7 +566,7 @@ export function ScatterPlot({ data, xName = "x", yName = "y", highlight, limit, 
   }, [replayKey]);
 
   // Measured text, so labels never collide.
-  const measure = measureIn(family);
+  const measure = measureIn(font);
 
   const pts = target.points;
   const hl = highlight == null ? [] : Array.isArray(highlight) ? highlight : [highlight];
@@ -595,44 +643,46 @@ export function ScatterPlot({ data, xName = "x", yName = "y", highlight, limit, 
           <g key={run}>
             {lay.yTicks.map((k) => (
               <g key={`y${k.v}`}>
-                <line x1={lay.L} x2={lay.R} y1={k.y} y2={k.y} stroke="var(--scp-grid)" strokeWidth={1} shapeRendering="crispEdges" />
+                <line x1={lay.L} x2={lay.R} y1={k.y} y2={k.y} stroke="var(--scp-grid)" style={{ strokeWidth: "var(--garage-stroke-hair,1px)" }} shapeRendering="crispEdges" />
                 <text className="scp-num" x={lay.L - 8} y={k.y} dy="0.32em" textAnchor="end" opacity={coveredY(k.y) ? 0 : 1}>{k.text}</text>
               </g>
             ))}
             {lay.xTicks.map((k) => (
               <g key={`x${k.v}`}>
-                <line x1={lay.xAt(k.v)} x2={lay.xAt(k.v)} y1={lay.T} y2={lay.B} stroke="var(--scp-grid)" strokeWidth={1} shapeRendering="crispEdges" />
+                <line x1={lay.xAt(k.v)} x2={lay.xAt(k.v)} y1={lay.T} y2={lay.B} stroke="var(--scp-grid)" style={{ strokeWidth: "var(--garage-stroke-hair,1px)" }} shapeRendering="crispEdges" />
                 <text className="scp-num" x={k.x} y={lay.B + 18} textAnchor="middle" opacity={coveredX(k.x, k.text) ? 0 : 1}>{k.text}</text>
               </g>
             ))}
-            <line x1={lay.L} x2={lay.R} y1={lay.B} y2={lay.B} stroke="var(--scp-axis)" strokeWidth={1} shapeRendering="crispEdges" />
+            <line x1={lay.L} x2={lay.R} y1={lay.B} y2={lay.B} stroke="var(--scp-axis)" style={{ strokeWidth: "var(--garage-stroke-hair,1px)" }} shapeRendering="crispEdges" />
             <text className="scp-axis-name" x={lay.yName.x} y={lay.yName.y} dy="0.32em">{lay.yName.text}</text>
             <text className="scp-axis-name" x={lay.xName.x} y={lay.xName.y} textAnchor="end">{lay.xName.text}</text>
             {lay.limitLine && (
               <g className="scp-late">
-                <line x1={lay.limitLine.x1} x2={lay.limitLine.x2} y1={lay.limitLine.y1} y2={lay.limitLine.y2} stroke="var(--scp-limit)" strokeWidth={1} strokeDasharray="4 3" />
+                <line x1={lay.limitLine.x1} x2={lay.limitLine.x2} y1={lay.limitLine.y1} y2={lay.limitLine.y2} stroke="var(--scp-limit)" style={{ strokeWidth: "var(--garage-stroke-hair,1px)" }} strokeDasharray="4 3" />
                 <text className="scp-halo scp-muted" x={lay.limitLine.tx} y={lay.limitLine.ty} dy="0.32em" textAnchor={lay.limitLine.anchor}>{lay.limitLine.text}</text>
               </g>
             )}
             {cur && (
-              <path className="scp-guide" d={`M${lay.L},${cur.cy}H${cur.cx}V${lay.B}`} fill="none" stroke="var(--scp-crosshair)" strokeWidth={1} shapeRendering="crispEdges" />
+              <path className="scp-guide" d={`M${lay.L},${cur.cy}H${cur.cx}V${lay.B}`} fill="none" stroke="var(--scp-crosshair)" style={{ strokeWidth: "var(--garage-stroke-hair,1px)" }} shapeRendering="crispEdges" />
             )}
             {drawn.map((d) => (
               <circle
                 key={d.i}
                 className={d.named || d.past ? "scp-mark" : "scp-mark scp-dot"}
-                style={{ animationDelay: `${Math.round(((d.cx - lay.L) / Math.max(1, lay.R - lay.L)) * 400)}ms` }}
+                style={{
+                  animationDelay: `${Math.round(((d.cx - lay.L) / Math.max(1, lay.R - lay.L)) * 400)}ms`,
+                  strokeWidth: d.named ? "var(--garage-stroke-strong,2px)" : "var(--garage-stroke-line,1.5px)",
+                }}
                 cx={d.cx}
                 cy={d.cy}
                 r={d.named ? 5 : 4}
                 fill={colour(d)}
                 stroke="var(--scp-surface)"
-                strokeWidth={d.named ? 2 : 1.5}
               />
             ))}
             {lay.trendLine && (
               <g className="scp-late">
-                <line x1={lay.trendLine.x1} y1={lay.trendLine.y1} x2={lay.trendLine.x2} y2={lay.trendLine.y2} stroke="var(--scp-trend)" strokeWidth={1.5} strokeLinecap="round" />
+                <line x1={lay.trendLine.x1} y1={lay.trendLine.y1} x2={lay.trendLine.x2} y2={lay.trendLine.y2} stroke="var(--scp-trend)" style={{ strokeWidth: "var(--garage-stroke-line,1.5px)" }} strokeLinecap="round" />
                 {lay.trendLine.text && (
                   <text className="scp-halo scp-muted" x={lay.trendLine.tx} y={lay.trendLine.ty} dy="0.32em" textAnchor={lay.trendLine.anchor}>{lay.trendLine.text}</text>
                 )}
@@ -644,7 +694,7 @@ export function ScatterPlot({ data, xName = "x", yName = "y", highlight, limit, 
                 {b.value && <tspan className="scp-muted"> {b.value}</tspan>}
               </text>
             ))}
-            {cur && <circle cx={cur.cx} cy={cur.cy} r={6} fill={colour(cur)} stroke="var(--scp-text-strong)" strokeWidth={2} />}
+            {cur && <circle cx={cur.cx} cy={cur.cy} r={6} fill={colour(cur)} stroke="var(--scp-text-strong)" style={{ strokeWidth: "var(--garage-stroke-strong,2px)" }} />}
             {pills && (
               <g className="scp-pill">
                 <rect x={pills.x - pills.xw / 2} y={lay.B + 4} width={pills.xw} height={20} rx={10} />
@@ -662,7 +712,7 @@ export function ScatterPlot({ data, xName = "x", yName = "y", highlight, limit, 
           style={{
             left: cur.cx,
             top: cur.cy,
-            transform: `translate(${tipRight ? "calc(-100% - 14px)" : "14px"},${tipBelow ? "6px" : "calc(-100% - 6px)"})`,
+            transform: `translate(${tipRight ? "calc(-100% - var(--garage-tip-offset,12px))" : "var(--garage-tip-offset,12px)"},${tipBelow ? "var(--garage-tip-offset,12px)" : "calc(-100% - var(--garage-tip-offset,12px))"})`,
           }}
           aria-hidden="true"
         >
@@ -723,36 +773,36 @@ export const SCATTER_PLOT_CSS = `
   --scp-tip-bg:var(--garage-tip-bg,#111827);--scp-tip-text:var(--garage-tip-text,#f9fafb);
 }
 .scp{
-  position:relative;font-size:12px;line-height:1;outline:2px solid transparent;outline-offset:2px;
+  position:relative;font-size:12px;font-weight:var(--garage-weight,400);line-height:16px;outline:var(--garage-ring,2px) solid transparent;outline-offset:var(--garage-ring-offset,2px);
   -webkit-tap-highlight-color:transparent;
 }
-.scp:focus-visible{box-shadow:0 0 0 2px var(--scp-highlight);border-radius:8px}
+.scp:focus-visible{box-shadow:0 0 0 var(--garage-ring,2px) var(--scp-highlight);border-radius:var(--garage-radius,8px)}
 .scp svg{display:block;overflow:visible;font:inherit;touch-action:pan-y}
 .scp text{font-size:12px;fill:var(--scp-text)}
 .scp .scp-num{fill:var(--scp-text-muted);font-variant-numeric:tabular-nums}
 .scp .scp-axis-name{fill:var(--scp-text)}
 .scp .scp-muted{fill:var(--scp-text-muted)}
-.scp .scp-strong{font-weight:600;fill:var(--scp-text-strong)}
-.scp .scp-halo{paint-order:stroke;stroke:var(--scp-surface);stroke-width:4px;stroke-linejoin:round}
+.scp .scp-strong{font-weight:var(--garage-weight-strong,600);fill:var(--scp-text-strong)}
+.scp .scp-halo{paint-order:stroke;stroke:var(--scp-surface);stroke-width:var(--garage-halo,4px);stroke-linejoin:round}
 .scp .scp-dot{fill-opacity:var(--scp-dot-opacity)}
 .scp .scp-mark{transform-box:fill-box;transform-origin:center}
 .scp-wait .scp-mark,.scp-wait .scp-late{opacity:0}
-.scp-play .scp-mark{animation:scp-pop .35s cubic-bezier(.22,1,.36,1) both}
-.scp-play .scp-late{animation:scp-fade .35s ease .65s both}
+.scp-play .scp-mark{animation:scp-pop var(--garage-duration-fade,.35s) var(--garage-ease-settle,cubic-bezier(.22,1,.36,1)) both}
+.scp-play .scp-late{animation:scp-fade var(--garage-duration-fade,.35s) ease var(--garage-delay-late,.6s) both}
 @keyframes scp-pop{from{opacity:0;transform:scale(.4)}}
 @keyframes scp-fade{from{opacity:0}}
 @media (prefers-reduced-motion:reduce){.scp-play .scp-mark,.scp-play .scp-late{animation:none}}
 .scp-tip{position:absolute;z-index:2;pointer-events:none;
-  display:grid;gap:5px;padding:8px 10px;border-radius:8px;background:var(--scp-tip-bg);color:var(--scp-tip-text);
-  font-size:12px;line-height:1.35;white-space:nowrap;box-shadow:0 6px 20px rgba(0,0,0,.18)}
+  display:grid;gap:var(--garage-tip-gap,4px);width:max-content;min-width:var(--garage-tip-min-width,140px);max-width:var(--garage-tip-max-width,240px);padding:var(--garage-tip-padding,8px 12px);border-radius:var(--garage-radius,8px);background:var(--scp-tip-bg);color:var(--scp-tip-text);
+  font-size:12px;line-height:var(--garage-leading-tip,1.35);white-space:nowrap;box-shadow:var(--garage-shadow,0 6px 20px rgba(0,0,0,.18))}
 .scp-tip[data-follow]{inset-inline-start:var(--tip-x)!important;inset-block-start:var(--tip-y)!important;inset-inline-end:auto!important;inset-block-end:auto!important;margin:0!important;transform:none!important;transition:none!important}
-.scp-tip b{font-weight:600}
-.scp-tip span{display:flex;align-items:center;gap:8px}
-.scp-tip em{margin-left:auto;padding-left:12px;font-style:normal;font-weight:600}
-.scp-tip small{font-size:12px;opacity:.7}
+.scp-tip b{font-weight:var(--garage-weight-strong,600)}
+.scp-tip span{display:flex;align-items:center;gap:var(--garage-swatch-gap,8px)}
+.scp-tip em{margin-left:auto;padding-left:var(--garage-value-gap,12px);font-style:normal;font-weight:var(--garage-weight-strong,600)}
+.scp-tip small{font-size:12px;opacity:var(--garage-tip-note,.75);white-space:normal}
 .scp-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .scp .scp-pill rect{fill:var(--scp-tip-bg)}
-.scp .scp-pill text{fill:var(--scp-tip-text);font-weight:600}
+.scp .scp-pill text{fill:var(--scp-tip-text);font-weight:var(--garage-weight-strong,600)}
 :where(.scp-dark .scp,.scp.scp-dark,.scp-dark .scp-theme,.scp-theme.scp-dark,.dark .scp,.dark .scp-theme){
   --scp-grid:var(--garage-grid-dark,#26282c);--scp-axis:var(--garage-axis-dark,#4b5058);--scp-dot:#9ca3af;--scp-dot-opacity:.7;--scp-highlight:var(--garage-accent-dark,#4f8ff7);--scp-over:var(--garage-over-dark,#ef4444);
   --scp-trend:#c4c8cf;--scp-limit:var(--garage-text-dark,#d1d5db);--scp-crosshair:#6b7280;--scp-surface:var(--garage-surface-dark,#1a1b1e);
@@ -760,9 +810,10 @@ export const SCATTER_PLOT_CSS = `
   --scp-tip-bg:var(--garage-tip-bg-dark,#f9fafb);--scp-tip-text:var(--garage-tip-text-dark,#111827);
 }
 @media (forced-colors:active){
+.scp{--garage-tip-note:1!important}
 .scp,.scp-theme{--scp-grid:GrayText!important;--scp-axis:CanvasText!important;--scp-dot:CanvasText!important;--scp-highlight:Highlight!important;--scp-over:LinkText!important;--scp-trend:CanvasText!important;--scp-limit:CanvasText!important;--scp-crosshair:CanvasText!important;--scp-surface:Canvas!important;--scp-text:CanvasText!important;--scp-text-muted:CanvasText!important;--scp-text-strong:CanvasText!important;--scp-tip-bg:Canvas!important;--scp-tip-text:CanvasText!important}
 .scp{forced-color-adjust:none}
-.scp-tip{outline:1px solid CanvasText}
+.scp-tip{outline:var(--garage-stroke-hair,1px) solid CanvasText}
 .scp .scp-pill rect{stroke:CanvasText}
 }
 `;

@@ -14,6 +14,12 @@ export function tipAtPointer(p: { x: number; y: number }, box: { w: number; h: n
   return { x: Math.max(0, Math.min(x, area.w - box.w)), y: Math.max(0, Math.min(y, area.h - box.h)) };
 }
 
+/** A length token read from the chart, in px, else the default. */
+function pxOf(el: Element | null, name: string, fallback: number): number {
+  const n = el ? parseFloat(getComputedStyle(el).getPropertyValue(name)) : NaN;
+  return Number.isFinite(n) ? n : fallback;
+}
+
 /** Moves the tooltip beside the mouse pointer (`at`, in client pixels), inside `chart`. With no pointer (a tap, a key) it stays on its target. */
 function followPointer(chart: HTMLElement | null, tip: HTMLElement | null, at: { x: number; y: number } | null) {
   if (!tip) return;
@@ -22,7 +28,7 @@ function followPointer(chart: HTMLElement | null, tip: HTMLElement | null, at: {
   const c = chart.getBoundingClientRect();
   const parent = tip.offsetParent ?? chart;
   const o = parent.getBoundingClientRect();
-  const p = tipAtPointer({ x: at.x - c.left, y: at.y - c.top }, { w: tip.offsetWidth, h: tip.offsetHeight }, { w: c.width, h: c.height });
+  const p = tipAtPointer({ x: at.x - c.left, y: at.y - c.top }, { w: tip.offsetWidth, h: tip.offsetHeight }, { w: c.width, h: c.height }, pxOf(tip, "--garage-tip-offset", 12));
   const left = p.x + c.left - o.left - parent.clientLeft;
   // --tip-x is an inline-start offset, so on a right-to-left page it counts from the right
   const rtl = getComputedStyle(tip).direction === "rtl";
@@ -320,30 +326,30 @@ export const BAR_CHART_CSS = `
   --bch-bar:var(--garage-gray,#8b929c);--bch-highlight:var(--garage-accent,#2563eb);--bch-over:var(--garage-over,#dc2626);--bch-limit:var(--garage-text,#374151);
   --bch-text:var(--garage-text,#374151);--bch-text-muted:var(--garage-text-muted,#6b7280);--bch-text-strong:var(--garage-text-strong,#111827);--bch-tip-bg:var(--garage-tip-bg,#111827);--bch-tip-text:var(--garage-tip-text,#f9fafb);
 }
-.bch{--bch-x:1;position:relative;font-size:12px;line-height:16px;color:var(--bch-text);outline:2px solid transparent;outline-offset:2px;-webkit-tap-highlight-color:transparent}
+.bch{--bch-x:1;position:relative;font-size:12px;font-weight:var(--garage-weight,400);line-height:16px;color:var(--bch-text);outline:var(--garage-ring,2px) solid transparent;outline-offset:var(--garage-ring-offset,2px);-webkit-tap-highlight-color:transparent}
 .bch:dir(rtl){--bch-x:-1}
-.bch:focus-visible{box-shadow:0 0 0 2px var(--bch-highlight);border-radius:8px}
-.bch-limit{position:relative;height:16px;margin-bottom:6px;color:var(--bch-text-muted);white-space:nowrap}
+.bch:focus-visible{box-shadow:0 0 0 var(--garage-ring,2px) var(--bch-highlight);border-radius:var(--garage-radius,8px)}
+.bch-limit{position:relative;height:16px;margin-bottom:var(--garage-label-gap,4px);color:var(--bch-text-muted);white-space:nowrap}
 .bch-limit span{position:absolute;top:0;transform:translateX(calc(var(--bch-x) * -50%))}
 .bch-limit .bch-at-start{transform:translateX(calc(var(--bch-x) * -1px))}
 .bch-limit .bch-at-end{transform:translateX(calc(var(--bch-x) * (1px - 100%)))}
-.bch-rows{display:grid;gap:12px;margin:0;padding:0;list-style:none}
-.bch-row{position:relative;transition:transform .5s cubic-bezier(.22,1,.36,1)}
-.bch-head{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin-bottom:6px}
+.bch-rows{display:grid;gap:var(--garage-row-gap,12px);margin:0;padding:0;list-style:none}
+.bch-row{position:relative;transition:transform var(--garage-duration-move,.5s) var(--garage-ease-settle,cubic-bezier(.22,1,.36,1))}
+.bch-head{display:flex;justify-content:space-between;align-items:baseline;gap:var(--garage-value-gap,12px);margin-bottom:var(--garage-label-gap,4px)}
 .bch-name{min-width:0;overflow-wrap:anywhere}
 .bch-val{flex:none}
-.bch-hl .bch-name,.bch-hl .bch-val,.bch-on .bch-name{font-weight:600;color:var(--bch-text-strong)}
-.bch-track{position:relative;height:16px}
-.bch-bar{position:absolute;inset:0;transition:opacity .15s ease}
-.bch-some .bch-row:not(.bch-on) .bch-bar{opacity:.35}
-.bch-bar i{position:absolute;top:0;bottom:0;inset-inline-start:0;transition:width .5s cubic-bezier(.22,1,.36,1),left .5s cubic-bezier(.22,1,.36,1),right .5s cubic-bezier(.22,1,.36,1)}
-.bch-in{background:var(--bch-bar);border-radius:0;border-start-end-radius:4px;border-end-end-radius:4px}
+.bch-hl .bch-name,.bch-hl .bch-val,.bch-on .bch-name{font-weight:var(--garage-weight-strong,600);color:var(--bch-text-strong)}
+.bch-track{position:relative;height:var(--garage-bar,16px)}
+.bch-bar{position:absolute;inset:0;transition:opacity var(--garage-duration-state,.15s) ease}
+.bch-some .bch-row:not(.bch-on) .bch-bar{opacity:var(--garage-dim,.35)}
+.bch-bar i{position:absolute;top:0;bottom:0;inset-inline-start:0;transition:width var(--garage-duration-move,.5s) var(--garage-ease-settle,cubic-bezier(.22,1,.36,1)),left var(--garage-duration-move,.5s) var(--garage-ease-settle,cubic-bezier(.22,1,.36,1)),right var(--garage-duration-move,.5s) var(--garage-ease-settle,cubic-bezier(.22,1,.36,1))}
+.bch-in{background:var(--bch-bar);border-radius:0;border-start-end-radius:var(--garage-radius-mark,4px);border-end-end-radius:var(--garage-radius-mark,4px)}
 .bch-hl .bch-in,.bch-all .bch-in{background:var(--bch-highlight)}
 .bch-in.bch-cut{border-radius:0}
-.bch-over{background:var(--bch-over);border-radius:0;border-start-end-radius:4px;border-end-end-radius:4px}
-.bch-tick{position:absolute;top:-3px;bottom:-3px;width:2px;margin-inline-start:-1px;border-radius:1px;background:var(--bch-limit)}
+.bch-over{background:var(--bch-over);border-radius:0;border-start-end-radius:var(--garage-radius-mark,4px);border-end-end-radius:var(--garage-radius-mark,4px)}
+.bch-tick{position:absolute;top:-3px;bottom:-3px;width:var(--garage-stroke-strong,2px);margin-inline-start:calc(var(--garage-stroke-strong,2px) / -2);border-radius:calc(var(--garage-stroke-strong,2px) / 2);background:var(--bch-limit)}
 .bch-wait .bch-bar{clip-path:inset(0 100% 0 0)}
-.bch-play .bch-bar{animation:bch-grow .7s cubic-bezier(.22,1,.36,1) both}
+.bch-play .bch-bar{animation:bch-grow var(--garage-duration-grow,.7s) var(--garage-ease-settle,cubic-bezier(.22,1,.36,1)) both}
 @keyframes bch-grow{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0 0 0 0)}}
 .bch-wait:dir(rtl) .bch-bar{clip-path:inset(0 0 0 100%)}
 .bch-play:dir(rtl) .bch-bar{animation-name:bch-grow-rtl}
@@ -353,13 +359,13 @@ export const BAR_CHART_CSS = `
   .bch-play .bch-bar,.bch-play:dir(rtl) .bch-bar{animation:none}
   .bch-bar,.bch-bar i,.bch-row{transition:none}
 }
-.bch-tip{position:absolute;z-index:2;bottom:calc(100% + 8px);pointer-events:none;transform:translateX(calc(var(--bch-x) * -50%));
-  display:grid;gap:3px;min-width:140px;padding:8px 10px;border-radius:8px;background:var(--bch-tip-bg);color:var(--bch-tip-text);
-  font-size:12px;line-height:1.35;white-space:nowrap;box-shadow:0 6px 20px rgba(0,0,0,.18)}
+.bch-tip{position:absolute;z-index:2;bottom:calc(100% + var(--garage-tip-offset,12px));pointer-events:none;transform:translateX(calc(var(--bch-x) * -50%));
+  display:grid;gap:var(--garage-tip-gap,4px);width:max-content;min-width:var(--garage-tip-min-width,140px);max-width:var(--garage-tip-max-width,240px);padding:var(--garage-tip-padding,8px 12px);border-radius:var(--garage-radius,8px);background:var(--bch-tip-bg);color:var(--bch-tip-text);
+  font-size:12px;line-height:var(--garage-leading-tip,1.35);white-space:nowrap;box-shadow:var(--garage-shadow,0 6px 20px rgba(0,0,0,.18))}
 .bch-tip[data-follow]{inset-inline-start:var(--tip-x)!important;inset-block-start:var(--tip-y)!important;inset-inline-end:auto!important;inset-block-end:auto!important;margin:0!important;transform:none!important;transition:none!important}
-.bch-tip b{font-weight:600}
+.bch-tip b{font-weight:var(--garage-weight-strong,600)}
 .bch-tip em{font-style:normal}
-.bch-tip small{font-size:12px;opacity:.75}
+.bch-tip small{font-size:12px;opacity:var(--garage-tip-note,.75);white-space:normal}
 .bch-tip small.bch-tip-over{opacity:1}
 .bch-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 :where(.bch-dark .bch,.bch.bch-dark,.bch-dark .bch-theme,.bch-theme.bch-dark,.dark .bch,.dark .bch-theme){
@@ -367,8 +373,9 @@ export const BAR_CHART_CSS = `
   --bch-text:var(--garage-text-dark,#d1d5db);--bch-text-muted:var(--garage-text-muted-dark,#9ca3af);--bch-text-strong:var(--garage-text-strong-dark,#f9fafb);--bch-tip-bg:var(--garage-tip-bg-dark,#f9fafb);--bch-tip-text:var(--garage-tip-text-dark,#111827);
 }
 @media (forced-colors:active){
+.bch{--garage-dim:1!important;--garage-tip-note:1!important}
 .bch,.bch-theme{--bch-bar:CanvasText!important;--bch-highlight:Highlight!important;--bch-over:LinkText!important;--bch-limit:CanvasText!important;--bch-text:CanvasText!important;--bch-text-muted:CanvasText!important;--bch-text-strong:CanvasText!important;--bch-tip-bg:Canvas!important;--bch-tip-text:CanvasText!important}
 .bch{forced-color-adjust:none}
-.bch-tip{outline:1px solid CanvasText}
+.bch-tip{outline:var(--garage-stroke-hair,1px) solid CanvasText}
 }
 `;

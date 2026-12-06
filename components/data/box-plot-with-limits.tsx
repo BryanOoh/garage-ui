@@ -22,7 +22,7 @@ function followPointer(chart: HTMLElement | null, tip: HTMLElement | null, at: {
   const c = chart.getBoundingClientRect();
   const parent = tip.offsetParent ?? chart;
   const o = parent.getBoundingClientRect();
-  const p = tipAtPointer({ x: at.x - c.left, y: at.y - c.top }, { w: tip.offsetWidth, h: tip.offsetHeight }, { w: c.width, h: c.height });
+  const p = tipAtPointer({ x: at.x - c.left, y: at.y - c.top }, { w: tip.offsetWidth, h: tip.offsetHeight }, { w: c.width, h: c.height }, pxOf(tip, "--garage-tip-offset", 12));
   const left = p.x + c.left - o.left - parent.clientLeft;
   // --tip-x is an inline-start offset, so on a right-to-left page it counts from the right
   const rtl = getComputedStyle(tip).direction === "rtl";
@@ -188,7 +188,7 @@ export function labelRows(xs: readonly number[], labelW: number, chartW: number)
  * the side with more room, `pad` clear of the dot, and inside the chart when
  * neither side has room. Beside, not above: above is where the unit labels are.
  */
-export function tipX(x: number, tipW: number, chartW: number, pad = 14): number {
+export function tipX(x: number, tipW: number, chartW: number, pad = 12): number {
   const right = chartW - x - pad;
   const left = x - pad;
   const goRight = tipW <= right && (right >= left || tipW > left);
@@ -347,6 +347,38 @@ const ROW_Y = 18;
 // The tooltip's top: under the third row of unit labels, so it never covers one.
 const TIP_Y = ROW_Y + 2 * 18 + 10;
 const GLIDE_MS = 500;
+/** A length token read from the chart, in px, else the default. */
+function pxOf(el: Element | null, name: string, fallback: number): number {
+  const n = el ? parseFloat(getComputedStyle(el).getPropertyValue(name)) : NaN;
+  return Number.isFinite(n) ? n : fallback;
+}
+/** A curve token read from the chart (cubic-bezier() or linear), as progress over time from 0 to 1. */
+function curveOf(el: Element | null, name: string, fallback: string): (x: number) => number {
+  const v = (el ? getComputedStyle(el).getPropertyValue(name).trim() : "") || fallback;
+  if (v === "linear" || v.startsWith("linear(")) return (x) => x;
+  const named: Record<string, string> = { ease: "cubic-bezier(.25,.1,.25,1)", "ease-in": "cubic-bezier(.42,0,1,1)", "ease-out": "cubic-bezier(0,0,.58,1)", "ease-in-out": "cubic-bezier(.42,0,.58,1)" };
+  const p = (named[v] ?? v).match(/^cubic-bezier\(([^)]*)\)$/)?.[1].split(",").map(Number);
+  if (!p || p.length !== 4 || p.some((n) => !Number.isFinite(n))) return curveOf(null, name, fallback);
+  const [x1, y1, x2, y2] = p;
+  const at = (a: number, b: number, t: number) => 3 * a * (1 - t) * (1 - t) * t + 3 * b * (1 - t) * t * t + t * t * t;
+  const slope = (a: number, b: number, t: number) => 3 * a * (1 - t) * (1 - t) + 6 * (b - a) * (1 - t) * t + 3 * (1 - b) * t * t;
+  return (x) => {
+    let t = x;
+    for (let i = 0; i < 8; i++) {
+      const d = slope(x1, x2, t);
+      if (Math.abs(d) < 1e-6) break;
+      t = Math.min(1, Math.max(0, t - (at(x1, x2, t) - x) / d));
+    }
+    return at(y1, y2, t);
+  };
+}
+const SETTLE = "cubic-bezier(.22,1,.36,1)";
+/** A duration token read from the chart ("0.5s" or "500ms"), else the default. */
+function msOf(el: Element | null, name: string, fallback: number): number {
+  const v = el ? getComputedStyle(el).getPropertyValue(name).trim() : "";
+  const n = parseFloat(v);
+  return Number.isFinite(n) ? (v.endsWith("ms") ? n : n * 1000) : fallback;
+}
 
 /** What is drawn: `others` are the readings left once each highlight takes its own out. */
 export type Model = { values: readonly number[]; others: readonly number[]; hl: readonly Highlight[]; limits: Limits };
@@ -372,7 +404,7 @@ export function mixModel(a: Model, b: Model, t: number): Model {
 }
 
 /** New data glides from what is on screen: dots, box, labels and gap move together. */
-function useGlide(target: Model, still: boolean): Model {
+function useGlide(target: Model, still: boolean, el: { current: Element | null }): Model {
   const [shown, setShown] = useState(target);
   const from = useRef(target);
   useEffect(() => {
@@ -382,18 +414,21 @@ function useGlide(target: Model, still: boolean): Model {
     }
     const start = from.current;
     if (start === target) return;
+    // at least 1ms, so a 0s token lands on the next frame instead of dividing by zero
+    const ms = Math.max(1, msOf(el.current, "--garage-duration-move", GLIDE_MS));
+    const ease = curveOf(el.current, "--garage-ease-settle", SETTLE);
     const t0 = performance.now();
     let raf = 0;
     const step = (now: number) => {
-      const k = Math.min(1, (now - t0) / GLIDE_MS);
-      const m = k === 1 ? target : mixModel(start, target, 1 - Math.pow(1 - k, 3));
+      const k = Math.min(1, Math.max(0, (now - t0) / ms));
+      const m = k === 1 ? target : mixModel(start, target, ease(k));
       from.current = m;
       setShown(m);
       if (k < 1) raf = requestAnimationFrame(step);
     };
     raf = requestAnimationFrame(step);
     return () => cancelAnimationFrame(raf);
-  }, [target, still]);
+  }, [target, still, el]);
   return still ? target : shown;
 }
 
@@ -460,7 +495,7 @@ export function BoxPlotWithLimits({
     setTargetKey(key);
     setTarget(make());
   }
-  const glided = useGlide(target, still);
+  const glided = useGlide(target, still, wrap);
   // While loading, only the limits are known: draw them and a placeholder, no readings.
   const m = loading ? modelOf([], [], limits) : glided;
 
@@ -608,7 +643,7 @@ export function BoxPlotWithLimits({
   const curX = cur?.x;
   useLayoutEffect(() => {
     const el = tipRef.current;
-    if (el && curX != null) el.style.left = `${tipX(curX, el.offsetWidth, w)}px`;
+    if (el && curX != null) el.style.left = `${tipX(curX, el.offsetWidth, w, pxOf(el, "--garage-tip-offset", 12))}px`;
   }, [curX, w, active]);
   const sbp = ["sbp", phase === "wait" && !still ? "sbp-wait" : "", phase === "play" && !still ? "sbp-play" : "", className ?? ""].filter(Boolean).join(" ");
 
@@ -648,22 +683,22 @@ export function BoxPlotWithLimits({
             <rect x={x(m.limits.lower)} y={BAND_Y} width={Math.max(0, x(m.limits.upper) - x(m.limits.lower))} height={BAND_H} rx={5} fill="var(--_sbp-band)" />
             {m.values.length > 0 && (
               <>
-                <line x1={x(stats.min)} y1={MID} x2={x(stats.max)} y2={MID} stroke="var(--_sbp-whisker)" strokeWidth={1.5} strokeLinecap="round" />
-                <line x1={x(stats.min)} y1={MID - 6} x2={x(stats.min)} y2={MID + 6} stroke="var(--_sbp-whisker)" strokeWidth={1.5} strokeLinecap="round" />
-                <line x1={x(stats.max)} y1={MID - 6} x2={x(stats.max)} y2={MID + 6} stroke="var(--_sbp-whisker)" strokeWidth={1.5} strokeLinecap="round" />
+                <line x1={x(stats.min)} y1={MID} x2={x(stats.max)} y2={MID} stroke="var(--_sbp-whisker)" style={{ strokeWidth: "var(--garage-stroke-line,1.5px)" }} strokeLinecap="round" />
+                <line x1={x(stats.min)} y1={MID - 6} x2={x(stats.min)} y2={MID + 6} stroke="var(--_sbp-whisker)" style={{ strokeWidth: "var(--garage-stroke-line,1.5px)" }} strokeLinecap="round" />
+                <line x1={x(stats.max)} y1={MID - 6} x2={x(stats.max)} y2={MID + 6} stroke="var(--_sbp-whisker)" style={{ strokeWidth: "var(--garage-stroke-line,1.5px)" }} strokeLinecap="round" />
                 <rect x={x(stats.p25)} y={BAND_Y + 3} width={Math.max(0, x(stats.p75) - x(stats.p25))} height={BAND_H - 6} rx={3} fill="var(--_sbp-box)" stroke="var(--_sbp-box-stroke)" />
-                <line x1={x(stats.median)} y1={BAND_Y + 3} x2={x(stats.median)} y2={BAND_Y + BAND_H - 3} stroke="var(--_sbp-median)" strokeWidth={2} strokeLinecap="round" />
+                <line x1={x(stats.median)} y1={BAND_Y + 3} x2={x(stats.median)} y2={BAND_Y + BAND_H - 3} stroke="var(--_sbp-median)" style={{ strokeWidth: "var(--garage-stroke-strong,2px)" }} strokeLinecap="round" />
               </>
             )}
             {[m.limits.lower, m.limits.upper].map((v, i) => (
-              <line key={i} x1={x(v)} y1={BAND_Y - 5} x2={x(v)} y2={BAND_Y + BAND_H + 5} stroke="var(--_sbp-limit)" strokeWidth={2} strokeLinecap="round" />
+              <line key={i} x1={x(v)} y1={BAND_Y - 5} x2={x(v)} y2={BAND_Y + BAND_H + 5} stroke="var(--_sbp-limit)" style={{ strokeWidth: "var(--garage-stroke-strong,2px)" }} strokeLinecap="round" />
             ))}
             {loading && (() => {
               const a = x(m.limits.lower);
               const span = x(m.limits.upper) - a;
               return (
                 <g className="sbp-skel">
-                  <line x1={a + span * 0.2} y1={MID} x2={a + span * 0.8} y2={MID} stroke="var(--_sbp-whisker)" strokeWidth={1.5} strokeLinecap="round" />
+                  <line x1={a + span * 0.2} y1={MID} x2={a + span * 0.8} y2={MID} stroke="var(--_sbp-whisker)" style={{ strokeWidth: "var(--garage-stroke-line,1.5px)" }} strokeLinecap="round" />
                   <rect x={a + span * 0.36} y={BAND_Y + 3} width={span * 0.28} height={BAND_H - 6} rx={3} fill="var(--_sbp-box)" stroke="var(--_sbp-box-stroke)" />
                 </g>
               );
@@ -689,11 +724,11 @@ export function BoxPlotWithLimits({
                 <g key={h.label} className="sbp-late">
                   {gapLayout?.knock && px >= gapLayout.knock[0] && px <= gapLayout.knock[1] ? (
                     <>
-                      {row + 6 < GAP_Y - 14 && <line x1={px} y1={row + 6} x2={px} y2={GAP_Y - 14} stroke="var(--_sbp-whisker)" strokeWidth={1} />}
-                      <line x1={px} y1={GAP_Y + 5} x2={px} y2={MID} stroke="var(--_sbp-whisker)" strokeWidth={1} />
+                      {row + 6 < GAP_Y - 14 && <line x1={px} y1={row + 6} x2={px} y2={GAP_Y - 14} stroke="var(--_sbp-whisker)" style={{ strokeWidth: "var(--garage-stroke-hair,1px)" }} />}
+                      <line x1={px} y1={GAP_Y + 5} x2={px} y2={MID} stroke="var(--_sbp-whisker)" style={{ strokeWidth: "var(--garage-stroke-hair,1px)" }} />
                     </>
                   ) : (
-                    <line x1={px} y1={row + 6} x2={px} y2={MID} stroke="var(--_sbp-whisker)" strokeWidth={1} />
+                    <line x1={px} y1={row + 6} x2={px} y2={MID} stroke="var(--_sbp-whisker)" style={{ strokeWidth: "var(--garage-stroke-hair,1px)" }} />
                   )}
                   <text data-measure={`row:${h.label}`} x={left ? px - 6 : px + 6} y={row + 4} textAnchor={left ? "end" : "start"} fill="var(--_sbp-text)">
                     <tspan className="sbp-unit">{h.label}</tspan> {fmt(h.value, "label")}
@@ -796,38 +831,39 @@ export const BOX_PLOT_WITH_LIMITS_CSS = `
 :where(.sbp-theme){${shared(LIGHT)}}
 :where(.sbp-dark .sbp-theme,.sbp-theme.sbp-dark,.dark .sbp-theme){${shared(DARK)}}
 .sbp{
-  position:relative;height:${H}px;font-size:12px;line-height:1;outline:2px solid transparent;outline-offset:2px;
+  position:relative;height:${H}px;font-size:12px;font-weight:var(--garage-weight,400);line-height:16px;outline:var(--garage-ring,2px) solid transparent;outline-offset:var(--garage-ring-offset,2px);
   -webkit-tap-highlight-color:transparent;
 }
-.sbp:focus-visible{box-shadow:0 0 0 2px var(--_sbp-highlight);border-radius:8px}
+.sbp:focus-visible{box-shadow:0 0 0 var(--garage-ring,2px) var(--_sbp-highlight);border-radius:var(--garage-radius,8px)}
 .sbp svg{display:block;overflow:visible;font:inherit;touch-action:pan-y}
 .sbp text{font-size:12px}
-.sbp .sbp-unit{font-weight:600;fill:var(--_sbp-text-strong)}
-.sbp .sbp-gap{font-weight:600}
+.sbp .sbp-unit{font-weight:var(--garage-weight-strong,600);fill:var(--_sbp-text-strong)}
+.sbp .sbp-gap{font-weight:var(--garage-weight-strong,600)}
 .sbp .sbp-num{fill:var(--_sbp-text);font-variant-numeric:tabular-nums}
 .sbp .sbp-name{fill:var(--_sbp-text-muted)}
-.sbp .sbp-pt{transition:fill .15s ease}
-.sbp .sbp-pt.sbp-on{stroke:var(--_sbp-ring);stroke-width:2;fill-opacity:1}
+.sbp .sbp-pt{transition:fill var(--garage-duration-state,.15s) ease}
+.sbp .sbp-pt.sbp-on{stroke:var(--_sbp-ring);stroke-width:var(--garage-stroke-strong,2px);fill-opacity:1}
 .sbp-wait .sbp-pt,.sbp-wait .sbp-late{opacity:0}
-.sbp-play .sbp-pt{transform-box:fill-box;transform-origin:50% 50%;animation:sbp-pop .35s cubic-bezier(.22,1,.36,1) both}
-.sbp-play .sbp-late{animation:sbp-fade .35s ease .55s both}
+.sbp-play .sbp-pt{transform-box:fill-box;transform-origin:50% 50%;animation:sbp-pop var(--garage-duration-fade,.35s) var(--garage-ease-settle,cubic-bezier(.22,1,.36,1)) both}
+.sbp-play .sbp-late{animation:sbp-fade var(--garage-duration-fade,.35s) ease var(--garage-delay-late,.6s) both}
 @keyframes sbp-pop{from{transform:scale(.4);opacity:0}}
 @keyframes sbp-fade{from{opacity:0}}
-.sbp .sbp-skel{animation:sbp-pulse 1.1s ease-in-out infinite alternate}
-@keyframes sbp-pulse{from{opacity:.35}}
+.sbp .sbp-skel{animation:sbp-pulse var(--garage-duration-pulse,1.1s) ease-in-out infinite alternate}
+@keyframes sbp-pulse{from{opacity:var(--garage-pulse,.35)}}
 @media (prefers-reduced-motion:reduce){.sbp-play .sbp-pt,.sbp-play .sbp-late,.sbp .sbp-skel{animation:none}}
 .sbp-tip{position:absolute;z-index:2;pointer-events:none;
-  display:grid;gap:4px;min-width:150px;padding:8px 10px;border-radius:8px;background:var(--_sbp-tip-bg);color:var(--_sbp-tip-text);
-  font-size:12px;line-height:1.35;white-space:nowrap;box-shadow:0 6px 20px rgba(0,0,0,.18)}
+  display:grid;gap:var(--garage-tip-gap,4px);width:max-content;min-width:var(--garage-tip-min-width,140px);max-width:var(--garage-tip-max-width,240px);padding:var(--garage-tip-padding,8px 12px);border-radius:var(--garage-radius,8px);background:var(--_sbp-tip-bg);color:var(--_sbp-tip-text);
+  font-size:12px;line-height:var(--garage-leading-tip,1.35);white-space:nowrap;box-shadow:var(--garage-shadow,0 6px 20px rgba(0,0,0,.18))}
 .sbp-tip[data-follow]{inset-inline-start:var(--tip-x)!important;inset-block-start:var(--tip-y)!important;inset-inline-end:auto!important;inset-block-end:auto!important;margin:0!important;transform:none!important;transition:none!important}
-.sbp-tip b{font-weight:600}
-.sbp-tip span{display:flex;justify-content:space-between;gap:16px;opacity:.85}
+.sbp-tip b{font-weight:var(--garage-weight-strong,600)}
+.sbp-tip span{display:flex;justify-content:space-between;gap:var(--garage-value-gap,12px)}
 .sbp-tip em{font-style:normal;opacity:1}
-.sbp-tip small{font-size:12px;opacity:.7}
+.sbp-tip small{font-size:12px;opacity:var(--garage-tip-note,.75);white-space:normal}
 .sbp-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 @media (forced-colors:active){
+.sbp{--garage-dim:1!important;--garage-tip-note:1!important}
 .sbp{forced-color-adjust:none;--_sbp-band:Canvas!important;--_sbp-whisker:CanvasText!important;--_sbp-box:Canvas!important;--_sbp-box-stroke:CanvasText!important;--_sbp-median:CanvasText!important;--_sbp-limit:CanvasText!important;--_sbp-dot:CanvasText!important;--_sbp-highlight:Highlight!important;--_sbp-gap:Highlight!important;--_sbp-over:LinkText!important;--_sbp-text:CanvasText!important;--_sbp-text-muted:CanvasText!important;--_sbp-text-strong:CanvasText!important;--_sbp-ring:CanvasText!important;--_sbp-tip-bg:Canvas!important;--_sbp-tip-text:CanvasText!important}
 .sbp-theme{--sbp-band:Canvas!important;--sbp-whisker:CanvasText!important;--sbp-box:Canvas!important;--sbp-box-stroke:CanvasText!important;--sbp-median:CanvasText!important;--sbp-limit:CanvasText!important;--sbp-dot:CanvasText!important;--sbp-highlight:Highlight!important;--sbp-gap:Highlight!important;--sbp-over:LinkText!important;--sbp-text:CanvasText!important;--sbp-text-muted:CanvasText!important;--sbp-text-strong:CanvasText!important;--sbp-ring:CanvasText!important;--sbp-tip-bg:Canvas!important;--sbp-tip-text:CanvasText!important}
-.sbp-tip{outline:1px solid CanvasText}
+.sbp-tip{outline:var(--garage-stroke-hair,1px) solid CanvasText}
 }
 `;

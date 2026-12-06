@@ -22,7 +22,7 @@ function followPointer(chart: HTMLElement | null, tip: HTMLElement | null, at: {
   const c = chart.getBoundingClientRect();
   const parent = tip.offsetParent ?? chart;
   const o = parent.getBoundingClientRect();
-  const p = tipAtPointer({ x: at.x - c.left, y: at.y - c.top }, { w: tip.offsetWidth, h: tip.offsetHeight }, { w: c.width, h: c.height });
+  const p = tipAtPointer({ x: at.x - c.left, y: at.y - c.top }, { w: tip.offsetWidth, h: tip.offsetHeight }, { w: c.width, h: c.height }, pxOf(tip, "--garage-tip-offset", 12));
   const left = p.x + c.left - o.left - parent.clientLeft;
   // --tip-x is an inline-start offset, so on a right-to-left page it counts from the right
   const rtl = getComputedStyle(tip).direction === "rtl";
@@ -133,30 +133,30 @@ export function limitLabels(x0: number, x1: number, w0: number, w1: number, char
  *  it fits inside the chart; else beside the point, on whichever side has room; else above the row,
  *  over whatever sits above the chart (a title, the answer). It never covers its own row or point,
  *  and never runs past the chart's bottom, where a frame or the next message would clip it. */
-export function placeTip(p: { x: number; rowTop: number; rowH: number; tipW: number; tipH: number; chartW: number; chartH: number }) {
-  const { x, rowTop, rowH, tipW, tipH, chartW, chartH } = p;
+export function placeTip(p: { x: number; rowTop: number; rowH: number; tipW: number; tipH: number; chartW: number; chartH: number; gap?: number }) {
+  const { x, rowTop, rowH, tipW, tipH, chartW, chartH, gap = 12 } = p;
   const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), Math.max(lo, hi));
   const left = clamp(x - tipW / 2, 0, chartW - tipW);
-  const above = rowTop - 10 - tipH;
-  const below = rowTop + rowH + 10;
+  const above = rowTop - gap - tipH;
+  const below = rowTop + rowH + gap;
   if (above >= 0) return { left, top: above };
   if (below + tipH <= chartH) return { left, top: below };
   const top = clamp(rowTop + rowH / 2 - tipH / 2, 0, chartH - tipH);
-  if (x + 14 + tipW <= chartW) return { left: x + 14, top };
-  if (x - 14 - tipW >= 0) return { left: x - 14 - tipW, top };
+  if (x + gap + tipW <= chartW) return { left: x + gap, top };
+  if (x - gap - tipW >= 0) return { left: x - gap - tipW, top };
   return { left, top: above };
 }
 
 /** Standing up, where the tooltip goes: beside the column (x0 to x1) at the point's height, right
  *  first, kept inside the chart; with no room either side, above the point, over whatever sits
  *  above it. It never covers the point, and never runs past the chart's bottom. */
-export function placeTipBeside(p: { x0: number; x1: number; y: number; tipW: number; tipH: number; chartW: number; chartH: number }) {
-  const { x0, x1, y, tipW, tipH, chartW, chartH } = p;
+export function placeTipBeside(p: { x0: number; x1: number; y: number; tipW: number; tipH: number; chartW: number; chartH: number; gap?: number }) {
+  const { x0, x1, y, tipW, tipH, chartW, chartH, gap = 12 } = p;
   const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), Math.max(lo, hi));
   const top = clamp(y - tipH / 2, 0, chartH - tipH);
-  if (x1 + 8 + tipW <= chartW) return { left: x1 + 8, top };
-  if (x0 - 8 - tipW >= 0) return { left: x0 - 8 - tipW, top };
-  return { left: clamp((x0 + x1) / 2 - tipW / 2, 0, chartW - tipW), top: y - 14 - tipH };
+  if (x1 + gap + tipW <= chartW) return { left: x1 + gap, top };
+  if (x0 - gap - tipW >= 0) return { left: x0 - gap - tipW, top };
+  return { left: clamp((x0 + x1) / 2 - tipW / 2, 0, chartW - tipW), top: y - gap - tipH };
 }
 
 /** Unmarked dots: past 150 readings in a group they shrink and fade, or they would hide the box and median. */
@@ -310,6 +310,38 @@ const V_BOTTOM = 40 + PLOT_H;
 const COUNTS_FROM = 480;
 const GUTTER = 10;
 const GLIDE_MS = 500;
+/** A length token read from the chart, in px, else the default. */
+function pxOf(el: Element | null, name: string, fallback: number): number {
+  const n = el ? parseFloat(getComputedStyle(el).getPropertyValue(name)) : NaN;
+  return Number.isFinite(n) ? n : fallback;
+}
+/** A curve token read from the chart (cubic-bezier() or linear), as progress over time from 0 to 1. */
+function curveOf(el: Element | null, name: string, fallback: string): (x: number) => number {
+  const v = (el ? getComputedStyle(el).getPropertyValue(name).trim() : "") || fallback;
+  if (v === "linear" || v.startsWith("linear(")) return (x) => x;
+  const named: Record<string, string> = { ease: "cubic-bezier(.25,.1,.25,1)", "ease-in": "cubic-bezier(.42,0,1,1)", "ease-out": "cubic-bezier(0,0,.58,1)", "ease-in-out": "cubic-bezier(.42,0,.58,1)" };
+  const p = (named[v] ?? v).match(/^cubic-bezier\(([^)]*)\)$/)?.[1].split(",").map(Number);
+  if (!p || p.length !== 4 || p.some((n) => !Number.isFinite(n))) return curveOf(null, name, fallback);
+  const [x1, y1, x2, y2] = p;
+  const at = (a: number, b: number, t: number) => 3 * a * (1 - t) * (1 - t) * t + 3 * b * (1 - t) * t * t + t * t * t;
+  const slope = (a: number, b: number, t: number) => 3 * a * (1 - t) * (1 - t) + 6 * (b - a) * (1 - t) * t + 3 * (1 - b) * t * t;
+  return (x) => {
+    let t = x;
+    for (let i = 0; i < 8; i++) {
+      const d = slope(x1, x2, t);
+      if (Math.abs(d) < 1e-6) break;
+      t = Math.min(1, Math.max(0, t - (at(x1, x2, t) - x) / d));
+    }
+    return at(y1, y2, t);
+  };
+}
+const SETTLE = "cubic-bezier(.22,1,.36,1)";
+/** A duration token read from the chart ("0.5s" or "500ms"), else the default. */
+function msOf(el: Element | null, name: string, fallback: number): number {
+  const v = el ? getComputedStyle(el).getPropertyValue(name).trim() : "";
+  const n = parseFloat(v);
+  return Number.isFinite(n) ? (v.endsWith("ms") ? n : n * 1000) : fallback;
+}
 /** Longest entrance: the last row's last dot. Then the animation classes come off. */
 const ENTRANCE_MS = 1400;
 
@@ -368,7 +400,7 @@ export function mixModel(a: Model, b: Model, t: number): Model {
 }
 
 /** New data glides from what is on screen: dots, boxes, limits and numbers move together. */
-function useGlide(target: Model, still: boolean): Model {
+function useGlide(target: Model, still: boolean, el: { current: Element | null }): Model {
   const [shown, setShown] = useState(target);
   const from = useRef(target);
   useEffect(() => {
@@ -378,18 +410,21 @@ function useGlide(target: Model, still: boolean): Model {
     }
     const start = from.current;
     if (start === target) return;
+    // at least 1ms, so a 0s token lands on the next frame instead of dividing by zero
+    const ms = Math.max(1, msOf(el.current, "--garage-duration-move", GLIDE_MS));
+    const ease = curveOf(el.current, "--garage-ease-settle", SETTLE);
     const t0 = performance.now();
     let raf = 0;
     const step = (now: number) => {
-      const k = Math.min(1, (now - t0) / GLIDE_MS);
-      const m = k === 1 ? target : mixModel(start, target, 1 - Math.pow(1 - k, 3));
+      const k = Math.min(1, Math.max(0, (now - t0) / ms));
+      const m = k === 1 ? target : mixModel(start, target, ease(k));
       from.current = m;
       setShown(m);
       if (k < 1) raf = requestAnimationFrame(step);
     };
     raf = requestAnimationFrame(step);
     return () => cancelAnimationFrame(raf);
-  }, [target, still]);
+  }, [target, still, el]);
   return still ? target : shown;
 }
 
@@ -433,7 +468,7 @@ export function GroupedBoxPlot({
   const [byKey, setByKey] = useState(false);
   // Measured widths of the words the layout has to fit (names, the numbers on the right, the axis).
   const [sizes, setSizes] = useState<Record<string, number>>({});
-  const [tipSize, setTipSize] = useState({ w: 170, h: 120 });
+  const [tipSize, setTipSize] = useState({ w: 170, h: 120, gap: 12 });
 
   // The target changes only when the content does, so a parent passing fresh
   // array literals every render doesn't restart the glide (or loop it).
@@ -445,7 +480,7 @@ export function GroupedBoxPlot({
     setTargetKey(key);
     setTarget(make());
   }
-  const glided = useGlide(target, still);
+  const glided = useGlide(target, still, wrap);
   // While loading, only the limits and the names are known: draw them and a placeholder per row.
   const m: Model = loading ? { groups: target.groups.map((g) => ({ name: g.name, values: [] })), limits: target.limits } : glided;
 
@@ -627,12 +662,15 @@ export function GroupedBoxPlot({
   // The tooltip is measured, so it can be kept inside the chart.
   useLayoutEffect(() => {
     const el = tipEl.current;
-    if (el) setTipSize((p) => (Math.abs(p.w - el.offsetWidth) < 1 && Math.abs(p.h - el.offsetHeight) < 1 ? p : { w: el.offsetWidth, h: el.offsetHeight }));
+    if (el) {
+      const gap = pxOf(el, "--garage-tip-offset", 12);
+      setTipSize((p) => (Math.abs(p.w - el.offsetWidth) < 1 && Math.abs(p.h - el.offsetHeight) < 1 && p.gap === gap ? p : { w: el.offsetWidth, h: el.offsetHeight, gap }));
+    }
   }, [tipKey]);
   const tipAt = (() => {
     if (!tip || !cur) return null;
     const b = band(cur.g);
-    const size = { tipW: tipSize.w, tipH: tipSize.h, chartW: w, chartH: H };
+    const size = { tipW: tipSize.w, tipH: tipSize.h, chartW: w, chartH: H, gap: tipSize.gap };
     return vertical ? placeTipBeside({ x0: b.a0, x1: b.a1, y: tip.at, ...size }) : placeTip({ x: tip.at, rowTop: b.a0, rowH: BAND_H, ...size });
   })();
 
@@ -740,15 +778,15 @@ export function GroupedBoxPlot({
                   <rect {...box(aLo, aHi, b.a0, b.a1)} rx={5} fill="var(--_gbp-band)" />
                   {s.count > 0 && (
                     <g className={growClass} style={grow}>
-                      <line {...seg(val(s.min), c, val(s.max), c)} stroke="var(--_gbp-whisker)" strokeWidth={1.5} strokeLinecap="round" />
-                      <line {...seg(val(s.min), c - 5, val(s.min), c + 5)} stroke="var(--_gbp-whisker)" strokeWidth={1.5} strokeLinecap="round" />
-                      <line {...seg(val(s.max), c - 5, val(s.max), c + 5)} stroke="var(--_gbp-whisker)" strokeWidth={1.5} strokeLinecap="round" />
+                      <line {...seg(val(s.min), c, val(s.max), c)} stroke="var(--_gbp-whisker)" style={{ strokeWidth: "var(--garage-stroke-line,1.5px)" }} strokeLinecap="round" />
+                      <line {...seg(val(s.min), c - 5, val(s.min), c + 5)} stroke="var(--_gbp-whisker)" style={{ strokeWidth: "var(--garage-stroke-line,1.5px)" }} strokeLinecap="round" />
+                      <line {...seg(val(s.max), c - 5, val(s.max), c + 5)} stroke="var(--_gbp-whisker)" style={{ strokeWidth: "var(--garage-stroke-line,1.5px)" }} strokeLinecap="round" />
                       <rect className={`gbp-box${on ? " gbp-focus" : ""}`} {...box(val(s.p25), val(s.p75), c - half, c + half)} rx={3} />
                     </g>
                   )}
                   {loading && (
                     <g className="gbp-skel">
-                      <line {...seg(skel(0.2), c, skel(0.8), c)} stroke="var(--_gbp-whisker)" strokeWidth={1.5} strokeLinecap="round" />
+                      <line {...seg(skel(0.2), c, skel(0.8), c)} stroke="var(--_gbp-whisker)" style={{ strokeWidth: "var(--garage-stroke-line,1.5px)" }} strokeLinecap="round" />
                       <rect className="gbp-box" {...box(skel(0.36), skel(0.64), c - half, c + half)} rx={3} stroke="var(--_gbp-box-stroke)" />
                     </g>
                   )}
@@ -778,7 +816,7 @@ export function GroupedBoxPlot({
                         {...box(val(s.p25), val(s.p75), c - half, c + half)}
                         rx={3}
                       />
-                      <line {...seg(val(s.median), c - half, val(s.median), c + half)} stroke="var(--_gbp-median)" strokeWidth={2} strokeLinecap="round" />
+                      <line {...seg(val(s.median), c - half, val(s.median), c + half)} stroke="var(--_gbp-median)" style={{ strokeWidth: "var(--garage-stroke-strong,2px)" }} strokeLinecap="round" />
                     </g>
                   )}
                   {vertical ? (
@@ -812,7 +850,7 @@ export function GroupedBoxPlot({
                 key={i}
                 {...(vertical ? { x1: L - 6, y1: a, x2: w, y2: a } : { x1: a, y1: TOP - 5, x2: a, y2: bottom + 5 })}
                 stroke="var(--_gbp-limit)"
-                strokeWidth={2}
+                style={{ strokeWidth: "var(--garage-stroke-strong,2px)" }}
                 strokeLinecap="round"
               />
             ))}
@@ -883,50 +921,51 @@ export const GROUPED_BOX_PLOT_CSS = `
 :where(.gbp-theme){${shared(LIGHT)}}
 :where(.gbp-dark .gbp-theme,.gbp-theme.gbp-dark,.dark .gbp-theme){${shared(DARK)}}
 .gbp{
-  position:relative;font-size:12px;line-height:1;outline:2px solid transparent;outline-offset:2px;
+  position:relative;font-size:12px;font-weight:var(--garage-weight,400);line-height:16px;outline:var(--garage-ring,2px) solid transparent;outline-offset:var(--garage-ring-offset,2px);
   -webkit-tap-highlight-color:transparent;
 }
-.gbp:focus-visible{box-shadow:0 0 0 2px var(--_gbp-highlight);border-radius:8px}
+.gbp:focus-visible{box-shadow:0 0 0 var(--garage-ring,2px) var(--_gbp-highlight);border-radius:var(--garage-radius,8px)}
 .gbp svg{display:block;overflow:visible;font:inherit;touch-action:pan-y}
 .gbp text{font-size:12px}
 .gbp .gbp-text{fill:var(--_gbp-text)}
 .gbp .gbp-num{font-variant-numeric:tabular-nums}
 .gbp .gbp-muted{fill:var(--_gbp-text-muted)}
-.gbp .gbp-strong{font-weight:600;fill:var(--_gbp-text-strong)}
-.gbp .gbp-room{font-weight:600}
+.gbp .gbp-strong{font-weight:var(--garage-weight-strong,600);fill:var(--_gbp-text-strong)}
+.gbp .gbp-room{font-weight:var(--garage-weight-strong,600)}
 .gbp .gbp-box{fill:var(--_gbp-box)}
 .gbp .gbp-box.gbp-focus{fill:color-mix(in srgb,var(--_gbp-highlight) 16%,transparent)}
-.gbp .gbp-edge{fill:none;stroke:var(--_gbp-box-stroke)}
-.gbp .gbp-edge.gbp-focus{stroke:var(--_gbp-highlight);stroke-width:1.5}
-.gbp .gbp-edge.gbp-on{stroke:var(--_gbp-ring);stroke-width:2}
-.gbp .gbp-pt{transition:fill .15s ease}
-.gbp .gbp-row{transition:opacity .15s ease}
-.gbp .gbp-dim{opacity:.35}
-.gbp .gbp-pt.gbp-on{stroke:var(--_gbp-ring);stroke-width:2;fill-opacity:1}
+.gbp .gbp-edge{fill:none;stroke:var(--_gbp-box-stroke);stroke-width:var(--garage-stroke-hair,1px)}
+.gbp .gbp-edge.gbp-focus{stroke:var(--_gbp-highlight);stroke-width:var(--garage-stroke-line,1.5px)}
+.gbp .gbp-edge.gbp-on{stroke:var(--_gbp-ring);stroke-width:var(--garage-stroke-strong,2px)}
+.gbp .gbp-pt{transition:fill var(--garage-duration-state,.15s) ease}
+.gbp .gbp-row{transition:opacity var(--garage-duration-state,.15s) ease}
+.gbp .gbp-dim{opacity:var(--garage-dim,.35)}
+.gbp .gbp-pt.gbp-on{stroke:var(--_gbp-ring);stroke-width:var(--garage-stroke-strong,2px);fill-opacity:1}
 .gbp-wait .gbp-pt,.gbp-wait .gbp-late,.gbp-wait .gbp-grow,.gbp-wait .gbp-grow-y{opacity:0}
-.gbp-play .gbp-grow{transform-box:view-box;animation:gbp-grow .5s cubic-bezier(.22,1,.36,1) both}
-.gbp-play .gbp-grow-y{transform-box:view-box;animation:gbp-grow-y .5s cubic-bezier(.22,1,.36,1) both}
+.gbp-play .gbp-grow{transform-box:view-box;animation:gbp-grow var(--garage-duration-move,.5s) var(--garage-ease-settle,cubic-bezier(.22,1,.36,1)) both}
+.gbp-play .gbp-grow-y{transform-box:view-box;animation:gbp-grow-y var(--garage-duration-move,.5s) var(--garage-ease-settle,cubic-bezier(.22,1,.36,1)) both}
 @keyframes gbp-grow{from{transform:scaleX(0)}}
 @keyframes gbp-grow-y{from{transform:scaleY(0)}}
-.gbp-play .gbp-pt{transform-box:fill-box;transform-origin:50% 50%;animation:gbp-pop .35s cubic-bezier(.22,1,.36,1) both}
-.gbp-play .gbp-late{animation:gbp-fade .35s ease .55s both}
+.gbp-play .gbp-pt{transform-box:fill-box;transform-origin:50% 50%;animation:gbp-pop var(--garage-duration-fade,.35s) var(--garage-ease-settle,cubic-bezier(.22,1,.36,1)) both}
+.gbp-play .gbp-late{animation:gbp-fade var(--garage-duration-fade,.35s) ease var(--garage-delay-late,.6s) both}
 @keyframes gbp-pop{from{transform:scale(.4);opacity:0}}
 @keyframes gbp-fade{from{opacity:0}}
-.gbp .gbp-skel{animation:gbp-pulse 1.1s ease-in-out infinite alternate}
-@keyframes gbp-pulse{from{opacity:.35}}
+.gbp .gbp-skel{animation:gbp-pulse var(--garage-duration-pulse,1.1s) ease-in-out infinite alternate}
+@keyframes gbp-pulse{from{opacity:var(--garage-pulse,.35)}}
 @media (prefers-reduced-motion:reduce){.gbp-play .gbp-pt,.gbp-play .gbp-late,.gbp .gbp-skel,.gbp-play .gbp-grow,.gbp-play .gbp-grow-y{animation:none}.gbp .gbp-row{transition:none}}
 .gbp-tip{position:absolute;z-index:2;pointer-events:none;
-  display:grid;gap:4px;box-sizing:border-box;min-width:150px;max-width:min(100%,230px);padding:8px 10px;border-radius:8px;background:var(--_gbp-tip-bg);color:var(--_gbp-tip-text);
-  font-size:12px;line-height:1.35;white-space:nowrap;box-shadow:0 6px 20px rgba(0,0,0,.18)}
+  display:grid;gap:var(--garage-tip-gap,4px);box-sizing:border-box;width:max-content;min-width:var(--garage-tip-min-width,140px);max-width:min(100%,var(--garage-tip-max-width,240px));padding:var(--garage-tip-padding,8px 12px);border-radius:var(--garage-radius,8px);background:var(--_gbp-tip-bg);color:var(--_gbp-tip-text);
+  font-size:12px;line-height:var(--garage-leading-tip,1.35);white-space:nowrap;box-shadow:var(--garage-shadow,0 6px 20px rgba(0,0,0,.18))}
 .gbp-tip[data-follow]{inset-inline-start:var(--tip-x)!important;inset-block-start:var(--tip-y)!important;inset-inline-end:auto!important;inset-block-end:auto!important;margin:0!important;transform:none!important;transition:none!important}
-.gbp-tip b{font-weight:600}
-.gbp-tip span{display:flex;justify-content:space-between;gap:16px;opacity:.85}
+.gbp-tip b{font-weight:var(--garage-weight-strong,600)}
+.gbp-tip span{display:flex;justify-content:space-between;gap:var(--garage-value-gap,12px)}
 .gbp-tip em{font-style:normal;opacity:1}
-.gbp-tip small{font-size:12px;opacity:.7;white-space:normal}
+.gbp-tip small{font-size:12px;opacity:var(--garage-tip-note,.75);white-space:normal}
 .gbp-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 @media (forced-colors:active){
+.gbp{--garage-dim:1!important;--garage-tip-note:1!important}
 .gbp{forced-color-adjust:none;--_gbp-band:Canvas!important;--_gbp-whisker:CanvasText!important;--_gbp-box:Canvas!important;--_gbp-box-stroke:CanvasText!important;--_gbp-median:CanvasText!important;--_gbp-limit:CanvasText!important;--_gbp-dot:CanvasText!important;--_gbp-highlight:Highlight!important;--_gbp-over:LinkText!important;--_gbp-text:CanvasText!important;--_gbp-text-muted:CanvasText!important;--_gbp-text-strong:CanvasText!important;--_gbp-ring:CanvasText!important;--_gbp-tip-bg:Canvas!important;--_gbp-tip-text:CanvasText!important}
 .gbp-theme{--gbp-band:Canvas!important;--gbp-whisker:CanvasText!important;--gbp-box:Canvas!important;--gbp-box-stroke:CanvasText!important;--gbp-median:CanvasText!important;--gbp-limit:CanvasText!important;--gbp-dot:CanvasText!important;--gbp-highlight:Highlight!important;--gbp-over:LinkText!important;--gbp-text:CanvasText!important;--gbp-text-muted:CanvasText!important;--gbp-text-strong:CanvasText!important;--gbp-ring:CanvasText!important;--gbp-tip-bg:Canvas!important;--gbp-tip-text:CanvasText!important}
-.gbp-tip{outline:1px solid CanvasText}
+.gbp-tip{outline:var(--garage-stroke-hair,1px) solid CanvasText}
 }
 `;

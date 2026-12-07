@@ -347,7 +347,7 @@ export const BAR_CHART_CSS = `
 .bch-hl .bch-in,.bch-all .bch-in{background:var(--bch-highlight)}
 .bch-in.bch-cut{border-radius:0}
 .bch-over{background:var(--bch-over);border-radius:0;border-start-end-radius:var(--garage-radius-mark,4px);border-end-end-radius:var(--garage-radius-mark,4px)}
-.bch-tick{position:absolute;top:-3px;bottom:-3px;width:var(--garage-stroke-strong,2px);margin-inline-start:calc(var(--garage-stroke-strong,2px) / -2);border-radius:calc(var(--garage-stroke-strong,2px) / 2);background:var(--bch-limit)}
+.bch-tick{position:absolute;top:-3px;bottom:-3px;width:0;margin-inline-start:calc(var(--garage-stroke-hair,1px) / -2);border-inline-start:var(--garage-stroke-hair,1px) dashed var(--bch-limit)}
 .bch-wait .bch-bar{clip-path:inset(0 100% 0 0)}
 .bch-play .bch-bar{animation:bch-grow var(--garage-duration-grow,.7s) var(--garage-ease-settle,cubic-bezier(.22,1,.36,1)) both}
 @keyframes bch-grow{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0 0 0 0)}}

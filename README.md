@@ -19,6 +19,8 @@
   &nbsp;·&nbsp;
   <a href="#install"><b>Install</b></a>
   &nbsp;·&nbsp;
+  <a href="#theming"><b>Theming</b></a>
+  &nbsp;·&nbsp;
   <a href="#components"><b>Components</b></a>
   &nbsp;·&nbsp;
   <a href="https://bryangarage.dev"><b>Bryan Oh</b></a>
@@ -145,12 +147,11 @@ Every chart on this page runs on mock data.
   whole chart, then a line for each step. Reduced motion turns the entrance off.
 - **Text stays 12px.** The chart redraws for its width instead of scaling, so
   nothing overlaps or overflows at 390px or 1280px.
-- **Your words and your colours.** A `labels` prop covers every word a chart
-  draws or says, so you can rename or translate it. Colours are CSS variables you
-  override with one class. To change a colour on every chart at once, set a
-  shared variable: `--garage-accent` for the accent, `--garage-accent-dark` for
-  dark mode. [`styles/tokens.css`](styles/tokens.css) lists every shared name with
-  its default. Loading it is optional.
+- **One design standard.** Every chart takes the same colours, type, corners,
+  spacing and motion from one set of tokens, so they read as one library. A
+  test holds every chart to them. See [Theming](#theming).
+- **Your words.** A `labels` prop covers every word a chart draws or says, so you
+  can rename or translate it.
 
 ## Install
 
@@ -235,6 +236,45 @@ export function SupplierAnswer({ result }: { result: SupplierResult }) {
 ```
 
 Each chart's page has the full props table, the keyboard map and the theme variables.
+
+## Theming
+
+Every chart reads its design values from shared CSS variables named
+`--garage-*`, with its own default as the fallback. Set one on `:root` or on any
+parent and every chart follows:
+
+```css
+:root {
+  --garage-accent: #7c3aed;       /* what the reader should look at */
+  --garage-accent-dark: #a78bfa;  /* the same, in dark mode */
+  --garage-radius: 4px;           /* tooltip and focus ring corners */
+}
+```
+
+[`styles/tokens.css`](styles/tokens.css) lists all of them with their defaults.
+Loading it is optional: without it, every chart draws exactly the same.
+
+| Group | Tokens |
+| --- | --- |
+| Colour | accent, over (past a limit), gray, text, text muted, text strong, surface, grid, axis, tooltip background and text |
+| Type | regular and strong weight, tooltip line height |
+| Shape | corner radius, bar and swatch sizes, focus ring width |
+| Stroke | hairline, line and strong widths |
+| Elevation | tooltip shadow |
+| Space | tooltip padding and offset, and the gaps between rows, labels, list items and legend items, on a 4px scale |
+| Size | tooltip minimum and maximum width |
+| Opacity | dimmed marks, tooltip notes, the loading pulse |
+| Motion | two easing curves, five durations, the delay before labels fade in |
+
+- **Light and dark are set separately.** A colour has two names: `--garage-accent`
+  for light and `--garage-accent-dark` for dark. A colour that works on white
+  rarely works on near-black. Values that are not colours have one name.
+- **A class on one chart still wins.** Each chart also has its own variables
+  (`--bch-highlight` on the bar chart), and those beat the shared ones.
+- **Text size is fixed.** Charts lay their labels out for 12px text on 16px
+  lines, so those two are not tokens: a different size would make labels collide.
+- **Only the default colours are checked.** They pass a colour-blind check in
+  light and dark. A colour you set has not been through it.
 
 ## Components
 

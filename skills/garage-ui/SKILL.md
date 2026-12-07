@@ -66,9 +66,14 @@ what they mean. Each chart is one `.tsx` file, React only, with zero dependencie
 
 - Colours are CSS variables. For dark mode add the chart's `<prefix>-dark` class, or render it under a `.dark`
   ancestor. To match a brand, override the variables with one class instead of editing colours in the file.
-- To match a brand on every chart at once, set `--garage-accent` on `:root`, and `--garage-accent-dark` for dark
-  mode. `--garage-over`, `--garage-gray` and `--garage-text` work the same way. A colour you choose has not been checked
-  for colour-blind readers, so check it in light and dark.
+- To match a brand on every chart at once, set the shared `--garage-*` variables on `:root` or a parent. Every
+  design value has one: colours, weights, corner radius, strokes, the tooltip's shadow, padding and width, the
+  gaps, opacities, the two easing curves and the five durations. The full list with defaults is
+  https://github.com/BryanOoh/garage-ui/blob/main/styles/tokens.css. Loading that file is optional.
+- A colour has two names: `--garage-accent` for light and `--garage-accent-dark` for dark. Set both. Other values
+  have one name. A colour you choose has not been checked for colour-blind readers, so check it in light and dark.
+- Do not change text size or line height: a chart lays its labels out for 12px text on 16px lines, and they are not
+  tokens. Do not edit a value inside a chart file to restyle it: set its token, so every chart stays the same.
 - The palette is mono on purpose: one gray, one accent for what the reader should look at, red only for past a
   limit. Do not give every series its own colour.
 - Every word a chart draws or says comes from its `labels` prop. Use it to rename or translate.

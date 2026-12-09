@@ -113,6 +113,8 @@ export const DONUT_CHART_LABELS: DonutChartLabels = {
 const GAP = 2; // px of background between slices, the same at both edges of the ring
 /** px a picked slice grows outward. */
 export const GROW = 4;
+/** Half the band of light's width, in px round the ring's middle: the bar chart's 48px. */
+const BAND = 48;
 const HOLE = 0.6; // inner radius over outer
 const LINE = 16;
 const PITCH = 20; // label to label, top to top
@@ -135,6 +137,80 @@ function arc(cx: number, cy: number, R: number, r: number, a0: number, a1: numbe
   const big = o1 - o0 > Math.PI ? 1 : 0;
   return `M${P(R, o0)}A${R} ${R} 0 ${big} 1 ${P(R, o1)}L${P(r, i1)}A${r} ${r} 0 ${big} 0 ${P(r, i0)}Z`;
 }
+
+/** How the slices are filled: solid (the default: the slice asked about runs a colour ramp round its arc, every slice has grain) or dither (2px squares). Glow is drawn as solid: its 4px cells would break a thin ring. */
+export type Visual = "solid" | "dither" | "glow";
+
+/**
+ * The looks' numbers: dither's grid, how dense a gray slice is, and the density of the slice
+ * asked about from where it starts to where it ends (`from` plus `rise` times how far along,
+ * to the power `curve`); solid's ramp, a wedge every `wedge` px round the outer edge.
+ */
+const LOOK = { size: 2, step: 3, gray: 0.82, from: 0.4, rise: 0.7, curve: 1.4, wedge: 3 };
+/** A 4x4 ordered (Bayer) threshold pattern, read row by row. */
+const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+/** Where the slice asked about takes each colour of its ramp, start to end. */
+const RAMP = [[0, "ramp-deep"], [0.4, "ramp-low"], [0.75, "highlight"], [0.95, "ramp-high"], [1, "ramp-tip"]] as const;
+
+/** The ramp's colour at `t`, 0 where the slice starts and 1 where it ends. */
+export function rampAt(t: number): string {
+  let k = 1;
+  while (k < RAMP.length - 1 && t > RAMP[k][0]) k++;
+  const [a, from] = RAMP[k - 1];
+  const [b, to] = RAMP[k];
+  const u = Math.round(Math.max(0, Math.min(1, (t - a) / (b - a))) * 100);
+  return u <= 0 ? `var(--dnc-${from})` : u >= 100 ? `var(--dnc-${to})` : `color-mix(in oklab,var(--dnc-${from}),var(--dnc-${to}) ${u}%)`;
+}
+
+/** Wedges from the centre, one ramp colour each, overlapping the next a little so no seam shows. The slice's own path cuts them to shape. */
+export function rampWedges(cx: number, cy: number, rad: number, a0: number, a1: number): { d: string; fill: string }[] {
+  const n = Math.max(2, Math.ceil(((a1 - a0) * rad) / LOOK.wedge));
+  const step = (a1 - a0) / n;
+  return Array.from({ length: n }, (_, k) => {
+    const s = a0 + k * step;
+    const e = Math.min(a1, s + step * 1.5);
+    const [x0, y0] = pt(cx, cy, rad, s);
+    const [x1, y1] = pt(cx, cy, rad, e);
+    return { d: `M${cx} ${cy}L${x0} ${y0}A${rad} ${rad} 0 ${e - s > Math.PI ? 1 : 0} 1 ${x1} ${y1}Z`, fill: rampAt((k + 0.5) / n) };
+  });
+}
+
+/** Dither for the slice asked about: the 2px squares between radius r and R, from angle a0 to a1, denser toward its end (every square with `whole`, for the band of light). On the chart's own 3px grid, so they line up with the gray slices. */
+export function askedCells(cx: number, cy: number, R: number, r: number, a0: number, a1: number, whole = false): string {
+  const { size, step, from, rise, curve } = LOOK;
+  let d = "";
+  for (let j = Math.floor((cy - R) / step); j * step <= cy + R; j++)
+    for (let i = Math.floor((cx - R) / step); i * step <= cx + R; i++) {
+      const x = i * step + size / 2 - cx;
+      const y = j * step + size / 2 - cy;
+      const rad = Math.hypot(x, y);
+      if (rad < r || rad > R) continue;
+      let a = Math.atan2(x, -y);
+      if (a < 0) a += 2 * Math.PI;
+      if (a < a0 || a > a1) continue;
+      const along = (a - a0) / Math.max(1e-9, a1 - a0);
+      if (whole || from + rise * Math.pow(along, curve) > (BAYER[(((j % 4) + 4) % 4) * 4 + (((i % 4) + 4) % 4)] + 0.5) / 16) d += `M${i * step} ${j * step}h${size}v${size}h-${size}z`;
+    }
+  return d;
+}
+
+/** Dither for a gray slice: one 4x4 Bayer block of squares at the gray density, repeated. */
+const GRAY_CELLS = (() => {
+  let d = "";
+  for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) if (LOOK.gray > (BAYER[j * 4 + i] + 0.5) / 16) d += `M${i * LOOK.step} ${j * LOOK.step}h${LOOK.size}v${LOOK.size}h-${LOOK.size}z`;
+  return d;
+})();
+
+/** Solid's grain: film grain as one tile of SVG noise, laid over each slice. `mid` over the slice asked about, `quiet` over gray. */
+const grainTile = (freq: number, slope: number) => {
+  const ch = (c: string) => `<feFunc${c} type='linear' slope='${slope}' intercept='${+((1 - slope) / 2).toFixed(3)}'/>`;
+  return "data:image/svg+xml," + encodeURIComponent(
+    `<svg xmlns='http://www.w3.org/2000/svg' width='128' height='128'><filter id='g' x='0' y='0' width='1' height='1' color-interpolation-filters='sRGB'>` +
+    `<feTurbulence type='fractalNoise' baseFrequency='${freq}' numOctaves='2' seed='7' stitchTiles='stitch'/><feColorMatrix type='saturate' values='0'/>` +
+    `<feComponentTransfer>${ch("R")}${ch("G")}${ch("B")}<feFuncA type='linear' slope='0' intercept='1'/></feComponentTransfer></filter><rect width='128' height='128' filter='url(#g)'/></svg>`,
+  );
+};
+const GRAIN = { mid: grainTile(1.55, 1.9), quiet: grainTile(1.7, 0.55) };
 
 export type Label = { i: number; x: number; y: number; w: number; anchor: "start" | "end"; lead: [number, number][] };
 
@@ -284,6 +360,8 @@ export type DonutChartProps = {
   labels?: Partial<DonutChartLabels>;
   /** Width of the ring in px. On a narrow screen it shrinks to fit. */
   size?: number;
+  /** How the slices are filled: "solid" (the default) or "dither". "glow" draws as solid. */
+  visual?: Visual;
   className?: string;
   /** Change it to play the entrance again. */
   replayKey?: number;
@@ -291,7 +369,8 @@ export type DonutChartProps = {
 
 const NONE: Slice[] = [];
 
-export function DonutChart({ data = NONE, highlight, max = 5, format, labels, size = 200, className, replayKey = 0 }: DonutChartProps) {
+export function DonutChart({ data = NONE, highlight, max = 5, format, labels, size = 200, visual = "solid", className, replayKey = 0 }: DonutChartProps) {
+  const dither = visual === "dither";
   const t = labels ? { ...DONUT_CHART_LABELS, ...labels } : DONUT_CHART_LABELS;
   const fmt = format ?? plain;
   const wrap = useRef<HTMLDivElement>(null);
@@ -338,6 +417,8 @@ export function DonutChart({ data = NONE, highlight, max = 5, format, labels, si
   const lay = w > 0 && ps.length ? layout({ parts: ps, width: w, size, measure: measureIn(font) }) : null;
   const marked = asList(highlight);
   // with none asked about, every slice keeps its gray step
+  // the slice asked about runs its ramp in either look; a gray slice keeps its step
+  const paint = (i: number) => (marked.includes(ps[i].label) ? `url(#${mask}r${i})` : fill(i));
   const fill = (i: number) => (marked.includes(ps[i].label) ? "var(--dnc-highlight)" : `var(--dnc-${Math.min(i + 1, 5)})`);
   const cur = active != null && active < ps.length ? ps[active] : null;
   const curShare = cur && lay ? t.share(lay.shares[active!]) : "";
@@ -372,7 +453,9 @@ export function DonutChart({ data = NONE, highlight, max = 5, format, labels, si
     },
   });
 
-  const cls = ["dnc", phase === "wait" ? "dnc-wait" : "dnc-play", cur ? "dnc-some" : "", className ?? ""].filter(Boolean).join(" ");
+  // the band of light runs on the slice asked about while it is pointed at, never with reduced motion (the CSS hides it)
+  const band = lay && active != null && lay.arcs[active] && marked.includes(ps[active]?.label) ? lay.arcs[active] : null;
+  const cls = ["dnc", phase === "wait" ? "dnc-wait" : "dnc-play", cur ? "dnc-some" : "", dither ? "dnc-dither" : "", className ?? ""].filter(Boolean).join(" ");
   const tip = cur && lay ? tipBox(lay, active!, { w: 150, h: 70 }) : null;
   // once drawn, place it again for its real size
   const tipEl = useRef<HTMLDivElement>(null);
@@ -406,7 +489,7 @@ export function DonutChart({ data = NONE, highlight, max = 5, format, labels, si
     >
       <style href="dnc-donut-chart" precedence="default">{DONUT_CHART_CSS}</style>
       {lay && (
-        <div key={run} onPointerLeave={(e) => e.pointerType === "mouse" && setActive(null)} aria-hidden="true">
+        <div key={run} className="dnc-stage" onPointerLeave={(e) => e.pointerType === "mouse" && setActive(null)} aria-hidden="true">
           <svg viewBox={`0 0 ${lay.width} ${lay.height}`} width={lay.width} height={lay.height}>
             <defs>
               {/* the ring is revealed through this: one stroke round it, drawn clockwise from 12 o'clock */}
@@ -421,11 +504,40 @@ export function DonutChart({ data = NONE, highlight, max = 5, format, labels, si
                   transform={`rotate(-90 ${lay.cx} ${lay.cy})`}
                 />
               </mask>
+              {lay.arcs.map((a, i) =>
+                marked.includes(ps[i].label) ? (
+                  <pattern key={i} id={`${mask}r${i}`} patternUnits="userSpaceOnUse" width={lay.width} height={lay.height}>
+                    {rampWedges(lay.cx, lay.cy, lay.R + GROW + 2, a.a0, a.a1).map((w, k) => <path key={k} d={w.d} style={{ fill: w.fill }} />)}
+                  </pattern>
+                ) : null,
+              )}
+              {dither ? (
+                <>
+                  <pattern id={`${mask}t`} patternUnits="userSpaceOnUse" width={4 * LOOK.step} height={4 * LOOK.step}><path d={GRAY_CELLS} fill="#fff" /></pattern>
+                  <mask id={`${mask}g`} maskUnits="userSpaceOnUse" x={0} y={0} width={lay.width} height={lay.height}><rect width={lay.width} height={lay.height} fill={`url(#${mask}t)`} /></mask>
+                  {lay.arcs.map((a, i) =>
+                    marked.includes(ps[i].label) ? (
+                      <mask key={i} id={`${mask}m${i}`} maskUnits="userSpaceOnUse" x={0} y={0} width={lay.width} height={lay.height}><path d={askedCells(lay.cx, lay.cy, lay.R + GROW, lay.r, a.a0, a.a1)} fill="#fff" /></mask>
+                    ) : null,
+                  )}
+                </>
+              ) : (
+                (["mid", "quiet"] as const).map((g) => (
+                  <pattern key={g} id={`${mask}${g}`} patternUnits="userSpaceOnUse" width={128} height={128}><image href={GRAIN[g]} width={128} height={128} /></pattern>
+                ))
+              )}
             </defs>
             <g className="dnc-ring" mask={`url(#${mask})`}>
-              {lay.arcs.map((a, i) => (
-                <path key={i} className={`dnc-arc${i === active ? " dnc-on" : ""}`} d={i === active ? a.dOn : a.d} fillRule="evenodd" style={{ fill: fill(i) }} {...pick(i)} />
-              ))}
+              {lay.arcs.map((a, i) => {
+                const lit = marked.includes(ps[i].label);
+                const d = i === active ? a.dOn : a.d;
+                const on = i === active ? " dnc-on" : "";
+                return [
+                  <path key={i} className={`dnc-arc${lit ? " dnc-lit" : ""}${on}`} d={d} fillRule="evenodd" style={{ fill: paint(i) }} mask={dither ? `url(#${mask}${lit ? `m${i}` : "g"})` : undefined} {...pick(i)} />,
+                  // solid's grain, laid over the slice in its own shape
+                  dither ? null : <path key={`g${i}`} className={`dnc-arc dnc-grain${on}`} d={d} fillRule="evenodd" fill={`url(#${mask}${lit ? "mid" : "quiet"})`} />,
+                ];
+              })}
             </g>
             {lay.labels.map((b) => (
               <g key={b.i} className={`dnc-label${marked.includes(ps[b.i].label) ? " dnc-hl" : ""}${b.i === active ? " dnc-on" : ""}`} {...pick(b.i)}>
@@ -437,6 +549,24 @@ export function DonutChart({ data = NONE, highlight, max = 5, format, labels, si
               </g>
             ))}
           </svg>
+          {/* the band of light: once each time the slice asked about is pointed at, round its arc from start to end */}
+          {band && (
+            <i
+              key={active}
+              className="dnc-band"
+              style={{
+                left: `calc(50% - ${lay.width / 2}px)`,
+                width: lay.width,
+                height: lay.height,
+                clipPath: `path("${dither ? askedCells(lay.cx, lay.cy, lay.R + GROW, lay.r, band.a0, band.a1, true) : band.dOn}")`,
+                ["--dnc-x" as string]: `${lay.cx}px`,
+                ["--dnc-y" as string]: `${lay.cy}px`,
+                ["--dnc-a0" as string]: `${band.a0}rad`,
+                ["--dnc-a1" as string]: `${band.a1}rad`,
+                ["--dnc-w" as string]: `${BAND / ((lay.R + lay.r) / 2)}rad`,
+              }}
+            />
+          )}
           {lay.mode === "list" && (
             <ol className="dnc-list">
               {ps.map((p, i) => (
@@ -458,8 +588,11 @@ export function DonutChart({ data = NONE, highlight, max = 5, format, labels, si
       )}
       {cur && tip && (
         <div ref={tipEl} className="dnc-tip" style={{ left: tip.left, top: tip.top }} aria-hidden="true">
-          <b>{cur.label}</b>
-          <em>{fmt(cur.value)}</em>
+          <span className="dnc-tip-row">
+            <i style={{ background: fill(active!) }} />
+            {cur.label}
+            <em>{fmt(cur.value)}</em>
+          </span>
           <small>{curShare}</small>
           {curLines.map((s) => (
             <small key={s}>{s}</small>
@@ -482,8 +615,8 @@ export function DonutChart({ data = NONE, highlight, max = 5, format, labels, si
 // variables; dnc-dark, or a shadcn-style .dark ancestor, switches the preset.
 export const DONUT_CHART_CSS = `
 :where(.dnc,.dnc-theme){
-  --dnc-1:#abb1ba;--dnc-2:#969ca6;--dnc-3:#818893;--dnc-4:#6d747f;--dnc-5:#5a616c;--dnc-highlight:var(--garage-accent,#2563eb);--dnc-lead:#9ca3af;
-  --dnc-text:var(--garage-text,#374151);--dnc-text-muted:var(--garage-text-muted,#6b7280);--dnc-text-strong:var(--garage-text-strong,#111827);--dnc-tip-bg:var(--garage-tip-bg,#111827);--dnc-tip-text:var(--garage-tip-text,#f9fafb);
+  --dnc-1:#abb1ba;--dnc-2:#969ca6;--dnc-3:#818893;--dnc-4:#6d747f;--dnc-5:#5a616c;--dnc-highlight:var(--garage-accent,#2563eb);--dnc-lead:#9ca3af;--dnc-ramp-deep:var(--garage-ramp-deep,#4347c9);--dnc-ramp-low:var(--garage-ramp-low,#3f52e0);--dnc-ramp-high:var(--garage-ramp-high,#0369a1);--dnc-ramp-tip:var(--garage-ramp-tip,#67e8f9);--dnc-band-lit:#ffffff;--dnc-band-dither:#172554;
+  --dnc-text:var(--garage-text,#374151);--dnc-text-muted:var(--garage-text-muted,#6b7280);--dnc-text-strong:var(--garage-text-strong,#111827);--dnc-tip-bg:var(--garage-tip-bg,#ffffff);--dnc-tip-text:var(--garage-tip-text,#111827);--dnc-tip-border:var(--garage-tip-border,rgba(17,24,39,.1));
 }
 .dnc{position:relative;font-size:12px;font-weight:var(--garage-weight,400);line-height:16px;color:var(--dnc-text);outline:var(--garage-ring,2px) solid transparent;outline-offset:var(--garage-ring-offset,2px);-webkit-tap-highlight-color:transparent}
 .dnc:focus-visible{box-shadow:0 0 0 var(--garage-ring,2px) var(--dnc-highlight);border-radius:var(--garage-radius,8px)}
@@ -494,6 +627,7 @@ export const DONUT_CHART_CSS = `
 .dnc-lead{fill:none;stroke:var(--dnc-lead);stroke-width:var(--garage-stroke-hair,1px)}
 .dnc-arc,.dnc-label,.dnc-list li{transition:opacity var(--garage-duration-state,.15s) ease}
 .dnc-arc{transition:opacity var(--garage-duration-state,.15s) ease,fill var(--garage-duration-state,.15s) ease,d var(--garage-duration-state,.15s) var(--garage-ease-settle,cubic-bezier(.22,1,.36,1))}
+.dnc-grain{mix-blend-mode:overlay;pointer-events:none}
 .dnc-some .dnc-arc:not(.dnc-on),.dnc-some .dnc-label:not(.dnc-on),.dnc-some .dnc-list li:not(.dnc-on){opacity:var(--garage-dim,.35)}
 .dnc-list{display:grid;gap:var(--garage-list-gap,8px);margin:var(--garage-legend-space,16px) 0 0;padding:0;list-style:none}
 .dnc-list li{display:flex;align-items:baseline;gap:var(--garage-swatch-gap,8px)}
@@ -503,6 +637,15 @@ export const DONUT_CHART_CSS = `
 .dnc-list .dnc-val{flex:none;color:var(--dnc-text-muted)}
 .dnc-list .dnc-share{flex:none;min-width:36px;text-align:end}
 .dnc-sweep{fill:none;stroke:#fff;stroke-dasharray:1 1}
+@property --dnc-b{syntax:"<angle>";inherits:false;initial-value:0deg}
+.dnc-stage{position:relative}
+.dnc-band{--dnc-band-fill:color-mix(in srgb,var(--dnc-band-lit) 62%,transparent);
+  --dnc-band-mask:conic-gradient(from 0deg at var(--dnc-x) var(--dnc-y),transparent calc(var(--dnc-b) - var(--dnc-w)),rgb(0 0 0/30%) calc(var(--dnc-b) - var(--dnc-w) * .4),black var(--dnc-b),rgb(0 0 0/30%) calc(var(--dnc-b) + var(--dnc-w) * .4),transparent calc(var(--dnc-b) + var(--dnc-w)));
+  position:absolute;top:0;pointer-events:none;background:var(--dnc-band-fill);mask-image:var(--dnc-band-mask);
+  animation:dnc-band var(--garage-duration-long,.9s) var(--garage-ease-draw,cubic-bezier(.65,0,.35,1)) both,dnc-band-out var(--garage-duration-fade,.35s) ease var(--garage-duration-long,.9s) both}
+.dnc-dither .dnc-band{background:var(--dnc-band-dither)}
+@keyframes dnc-band{from{--dnc-b:calc(var(--dnc-a0) - var(--dnc-w))}to{--dnc-b:var(--dnc-a1)}}
+@keyframes dnc-band-out{from{opacity:1}to{opacity:0}}
 .dnc-wait .dnc-sweep{stroke-dashoffset:1}
 .dnc-wait .dnc-label,.dnc-wait .dnc-list{opacity:0}
 .dnc-play .dnc-sweep{animation:dnc-sweep var(--garage-duration-long,.9s) var(--garage-ease-draw,cubic-bezier(.65,0,.35,1)) both}
@@ -514,23 +657,28 @@ export const DONUT_CHART_CSS = `
   .dnc-wait .dnc-sweep,.dnc-play .dnc-sweep{animation:none;stroke-dashoffset:0}
   .dnc-play .dnc-label,.dnc-play .dnc-list{animation:none}
   .dnc-arc,.dnc-label,.dnc-list li{transition:none}
+  .dnc-band{display:none}
 }
 .dnc-tip{position:absolute;z-index:2;pointer-events:none;
-  display:grid;gap:var(--garage-tip-gap,4px);width:max-content;min-width:var(--garage-tip-min-width,140px);max-width:var(--garage-tip-max-width,240px);padding:var(--garage-tip-padding,8px 12px);border-radius:var(--garage-radius,8px);background:var(--dnc-tip-bg);color:var(--dnc-tip-text);
-  font-size:12px;line-height:var(--garage-leading-tip,1.35);white-space:nowrap;box-shadow:var(--garage-shadow,0 6px 20px rgba(0,0,0,.18))}
+  display:grid;gap:var(--garage-tip-gap,4px);width:max-content;min-width:var(--garage-tip-min-width,160px);max-width:var(--garage-tip-max-width,240px);padding:var(--garage-tip-padding,8px 12px);border:var(--garage-stroke-hair,1px) solid var(--dnc-tip-border);border-radius:var(--garage-radius-tip,12px);background:var(--dnc-tip-bg);color:var(--dnc-tip-text);
+  font-size:12px;line-height:var(--garage-leading-tip,1.35);white-space:nowrap;box-shadow:var(--garage-shadow,0 8px 24px -8px rgba(0,0,0,.24))}
 .dnc-tip[data-follow]{inset-inline-start:var(--tip-x)!important;inset-block-start:var(--tip-y)!important;inset-inline-end:auto!important;inset-block-end:auto!important;margin:0!important;transform:none!important;transition:none!important}
-.dnc-tip b{font-weight:var(--garage-weight-strong,600)}
-.dnc-tip em{font-style:normal}
-.dnc-tip small{font-size:12px;opacity:var(--garage-tip-note,.75);white-space:normal}
+.dnc-tip-title{opacity:var(--garage-tip-note,.6)}
+.dnc-tip-row{display:flex;align-items:center;gap:var(--garage-swatch-gap,8px)}
+.dnc-tip-row i{flex:none;width:var(--garage-swatch,8px);height:var(--garage-swatch,8px);border-radius:var(--garage-radius-swatch,2px)}
+.dnc-tip-row em{margin-inline-start:auto;padding-inline-start:var(--garage-value-gap,12px);font-style:normal}
+.dnc-tip small{font-size:12px;opacity:var(--garage-tip-note,.6);white-space:normal}
 .dnc-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 :where(.dnc-dark .dnc,.dnc.dnc-dark,.dnc-dark .dnc-theme,.dnc-theme.dnc-dark,.dark .dnc,.dark .dnc-theme){
-  --dnc-1:#4c525d;--dnc-2:#5d646f;--dnc-3:#6f7681;--dnc-4:#828994;--dnc-5:#979da7;--dnc-highlight:var(--garage-accent-dark,#4f8ff7);--dnc-lead:#6b7280;
-  --dnc-text:var(--garage-text-dark,#d1d5db);--dnc-text-muted:var(--garage-text-muted-dark,#9ca3af);--dnc-text-strong:var(--garage-text-strong-dark,#f9fafb);--dnc-tip-bg:var(--garage-tip-bg-dark,#f9fafb);--dnc-tip-text:var(--garage-tip-text-dark,#111827);
+  --dnc-1:#4c525d;--dnc-2:#5d646f;--dnc-3:#6f7681;--dnc-4:#828994;--dnc-5:#979da7;--dnc-highlight:var(--garage-accent-dark,#4f8ff7);--dnc-lead:#6b7280;--dnc-ramp-deep:var(--garage-ramp-deep-dark,#3d46c2);--dnc-ramp-low:var(--garage-ramp-low-dark,#4a5fe6);--dnc-ramp-high:var(--garage-ramp-high-dark,#7fe0fa);--dnc-ramp-tip:var(--garage-ramp-tip-dark,#d6f7ff);--dnc-band-lit:#e6fbff;--dnc-band-dither:#e6fbff;
+  --dnc-text:var(--garage-text-dark,#d1d5db);--dnc-text-muted:var(--garage-text-muted-dark,#9ca3af);--dnc-text-strong:var(--garage-text-strong-dark,#f9fafb);--dnc-tip-bg:var(--garage-tip-bg-dark,#232428);--dnc-tip-text:var(--garage-tip-text-dark,#f3f4f6);--dnc-tip-border:var(--garage-tip-border-dark,rgba(255,255,255,.08));
 }
 @media (forced-colors:active){
 .dnc{--garage-dim:1!important;--garage-tip-note:1!important}
-.dnc,.dnc-theme{--dnc-1:CanvasText!important;--dnc-2:CanvasText!important;--dnc-3:CanvasText!important;--dnc-4:CanvasText!important;--dnc-5:CanvasText!important;--dnc-highlight:Highlight!important;--dnc-lead:CanvasText!important;--dnc-text:CanvasText!important;--dnc-text-muted:CanvasText!important;--dnc-text-strong:CanvasText!important;--dnc-tip-bg:Canvas!important;--dnc-tip-text:CanvasText!important}
+.dnc,.dnc-theme{--dnc-1:CanvasText!important;--dnc-2:CanvasText!important;--dnc-3:CanvasText!important;--dnc-4:CanvasText!important;--dnc-5:CanvasText!important;--dnc-highlight:Highlight!important;--dnc-lead:CanvasText!important;--dnc-ramp-deep:Highlight!important;--dnc-ramp-low:Highlight!important;--dnc-ramp-high:Highlight!important;--dnc-ramp-tip:Highlight!important;--dnc-band-lit:Highlight!important;--dnc-band-dither:Highlight!important;--dnc-text:CanvasText!important;--dnc-text-muted:CanvasText!important;--dnc-text-strong:CanvasText!important;--dnc-tip-bg:Canvas!important;--dnc-tip-text:CanvasText!important;--dnc-tip-border:CanvasText!important}
 .dnc{forced-color-adjust:none}
-.dnc-tip{outline:var(--garage-stroke-hair,1px) solid CanvasText}
+.dnc .dnc-arc{mask:none!important}
+.dnc .dnc-lit{fill:var(--dnc-highlight)!important}
+.dnc-grain,.dnc-band{display:none}
 }
 `;

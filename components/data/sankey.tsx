@@ -197,7 +197,7 @@ function fit(s: string, maxW: number, measure: Measure, bold = false): string {
   return `${n}…`;
 }
 
-/** How the flows are filled: solid (the default: as drawn, with grain), dither (2px squares; a thinner flow is denser, so it keeps its shape, and the flows asked about grow denser along their way) or glow (4px cells; the flows asked about are lit and bloom, more of them toward their end). */
+/** How the flows are filled: solid (the default: as drawn, with grain), dither (2px squares; a thinner flow is denser, so it keeps its shape, and the flows asked about grow denser along their way) or glow (4px cells; the flows asked about are lit and bloom, more of them toward their end, and now and then a cell sparks violet, pink or hot). */
 export type Visual = "solid" | "dither" | "glow";
 
 /**
@@ -217,16 +217,26 @@ const noise = (i: number, j: number) => {
   const v = Math.sin(i * 127.1 + j * 311.7) * 43758.5453;
   return v - Math.floor(v);
 };
-/** Glow's lit cells for the flows asked about, across x from `x0` to `x1` and y from `y0` to `y1`. */
-export function litCells(x0: number, x1: number, y0: number, y1: number): string {
+/**
+ * Glow's lit cells for the flows asked about, across x from `x0` to `x1` and y from `y0` to `y1`,
+ * split by colour as on the bar chart: now and then a lit cell is hot (about 1 in 40, anywhere),
+ * pink (about 1 in 10 in the first two thirds) or violet (about 1 in 5 near the start, fewer than
+ * the bar chart's, so a short path stays blue; thinning out by four fifths of the way). The rest,
+ * and the end, take the path's blues.
+ */
+export function glowCells(x0: number, x1: number, y0: number, y1: number): { lit: string; spark: string; violet: string; hot: string } {
   const { size, step, corner, lit, rise } = GLOW;
-  let d = "";
+  const out = { lit: "", spark: "", violet: "", hot: "" };
   for (let i = Math.floor(x0 / step); i * step < x1; i++) {
     const k = Math.max(0, Math.min(1, (i * step + size / 2 - x0) / Math.max(1, x1 - x0)));
-    for (let j = Math.floor(y0 / step); j * step < y1; j++)
-      if (noise(i, j) < lit + rise * k) d += `M${i * step + corner} ${j * step}h${size - 2 * corner}a${corner} ${corner} 0 0 1 ${corner} ${corner}v${size - 2 * corner}a${corner} ${corner} 0 0 1 -${corner} ${corner}h-${size - 2 * corner}a${corner} ${corner} 0 0 1 -${corner} -${corner}v-${size - 2 * corner}a${corner} ${corner} 0 0 1 ${corner} -${corner}z`;
+    for (let j = Math.floor(y0 / step); j * step < y1; j++) {
+      if (noise(i, j) >= lit + rise * k) continue;
+      const s = noise(i + 17, j + 29);
+      const kind = s > 0.975 ? "hot" : k >= 0.8 ? "lit" : s > 0.9 && k < 0.65 ? "spark" : s > 0.9 - 0.2 * Math.min(1, Math.max(0, (0.8 - k) / 0.45)) ? "violet" : "lit";
+      out[kind] += `M${i * step + corner} ${j * step}h${size - 2 * corner}a${corner} ${corner} 0 0 1 ${corner} ${corner}v${size - 2 * corner}a${corner} ${corner} 0 0 1 -${corner} ${corner}h-${size - 2 * corner}a${corner} ${corner} 0 0 1 -${corner} -${corner}v-${size - 2 * corner}a${corner} ${corner} 0 0 1 ${corner} -${corner}z`;
+    }
   }
-  return d;
+  return out;
 }
 /** The path's three blues, `t` of the way from where it starts to where it ends. */
 const rampColor = (t: number) =>
@@ -686,13 +696,16 @@ export function Sankey({ data = NONE, highlight, path, format, labels, height = 
               <>
                 <pattern id={`${gid}e`} patternUnits="userSpaceOnUse" width={GLOW.step} height={GLOW.step}><rect width={GLOW.size} height={GLOW.size} rx={GLOW.corner} fill="#fff" /></pattern>
                 <mask id={`${gid}em`} maskUnits="userSpaceOnUse" x={0} y={0} width={w} height={lay.height}><rect width={w} height={lay.height} fill={`url(#${gid}e)`} /></mask>
-                {([["lm", hlSpan, hl], ["wm", waySpan, onWayOut]] as const).map(([k, span, ls]) =>
-                  span && ls.length ? (
-                    <mask key={k} id={`${gid}${k}`} maskUnits="userSpaceOnUse" x={0} y={0} width={w} height={lay.height}>
-                      <path d={litCells(span[0], span[1], Math.min(...ls.map((l) => Math.min(l.sy, l.ty))), Math.max(...ls.map((l) => Math.max(l.sy, l.ty) + l.h)))} fill="#fff" />
+                {([["lm", hlSpan, hl], ["wm", waySpan, onWayOut]] as const).map(([k, span, ls]) => {
+                  if (!span || !ls.length) return null;
+                  const g = glowCells(span[0], span[1], Math.min(...ls.map((l) => Math.min(l.sy, l.ty))), Math.max(...ls.map((l) => Math.max(l.sy, l.ty) + l.h)));
+                  // one mask for the blue cells, one for each spark colour
+                  return ([["", g.lit], ["s", g.spark], ["v", g.violet], ["x", g.hot]] as const).map(([c, d]) => (
+                    <mask key={k + c} id={`${gid}${k}${c}`} maskUnits="userSpaceOnUse" x={0} y={0} width={w} height={lay.height}>
+                      <path d={d} fill="#fff" />
                     </mask>
-                  ) : null,
-                )}
+                  ));
+                })}
                 <filter id={`${gid}bl`} x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation={GLOW.blur} /></filter>
               </>
             ) : dither ? (
@@ -735,12 +748,18 @@ export function Sankey({ data = NONE, highlight, path, format, labels, height = 
                 const fill = along(l) ? { fill: `url(#${gid}-${l.i})` } : lit(l) ? { fill: `url(#${gid}w)` } : isHl(l) ? { fill: `url(#${gid}h)` } : undefined;
                 // glow: the flows asked about, and what a pointed flow or node lights, keep every cell as a dim track, and their lit cells bloom over it
                 if (glow && (isHl(l) || lit(l))) {
-                  const cells = `url(#${gid}${lit(l) ? "wm" : "lm"})`;
+                  const m = `${gid}${lit(l) ? "wm" : "lm"}`;
+                  const cells = `url(#${m})`;
+                  // the odd lit cell sparks pink, violet or hot, as on the bar chart
+                  const sparks = ([["s", "spark"], ["v", "violet"], ["x", "hot"]] as const).map(([c, v]) => (
+                    <path key={c} className="snk-spark" d={l.d} style={{ fill: `var(--snk-glow-${v})` }} mask={`url(#${m}${c})`} />
+                  ));
                   return (
                     <>
                       <path className="snk-band snk-track" d={l.d} style={{ ...fill, opacity: "var(--snk-track)" }} mask={`url(#${gid}em)`} />
-                      <g filter={`url(#${gid}bl)`} className="snk-bloom" style={{ opacity: "var(--snk-bloom)" }}><path className="snk-band" d={l.d} style={fill} mask={cells} /></g>
+                      <g filter={`url(#${gid}bl)`} className="snk-bloom" style={{ opacity: "var(--snk-bloom)" }}><path className="snk-band" d={l.d} style={fill} mask={cells} />{sparks}</g>
                       <path className="snk-band" d={l.d} style={fill} mask={cells} />
+                      {sparks}
                     </>
                   );
                 }
@@ -823,7 +842,7 @@ export function Sankey({ data = NONE, highlight, path, format, labels, height = 
 export const SANKEY_CSS = `
 :where(.snk,.snk-theme){
   --snk-band:#aeb3ba;--snk-highlight:color-mix(in srgb,var(--garage-accent,#2563eb) 75%,#fff);--snk-node:#4b5563;--snk-node-highlight:var(--garage-accent,#2563eb);--snk-surface:var(--garage-surface,#ffffff);
-  --snk-path-start:#1b3478;--snk-path:#2563eb;--snk-path-end:#699bff;--snk-band-lit:#ffffff;--snk-band-dither:#172554;--snk-band-glow:#0e9fbf;--snk-track:.2;--snk-bloom:.5;
+  --snk-path-start:#1b3478;--snk-path:#2563eb;--snk-path-end:#699bff;--snk-band-lit:#ffffff;--snk-band-dither:#172554;--snk-band-glow:#0e9fbf;--snk-glow-spark:var(--garage-glow-spark,#e11d74);--snk-glow-violet:var(--garage-glow-violet,#7c3aed);--snk-glow-hot:var(--garage-glow-hot,#1e1b4b);--snk-track:.2;--snk-bloom:.5;
   --snk-text:var(--garage-text,#374151);--snk-text-muted:var(--garage-text-muted,#6b7280);--snk-text-strong:var(--garage-text-strong,#111827);--snk-tip-bg:var(--garage-tip-bg,#ffffff);--snk-tip-text:var(--garage-tip-text,#111827);--snk-tip-border:var(--garage-tip-border,rgba(17,24,39,.1));
 }
 .snk{position:relative;font-size:12px;font-weight:var(--garage-weight,400);line-height:16px;color:var(--snk-text);outline:var(--garage-ring,2px) solid transparent;outline-offset:var(--garage-ring-offset,2px);-webkit-tap-highlight-color:transparent}
@@ -878,14 +897,14 @@ export const SANKEY_CSS = `
 .snk-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 :where(.snk-dark .snk,.snk.snk-dark,.snk-dark .snk-theme,.snk-theme.snk-dark,.dark .snk,.dark .snk-theme){
   --snk-band:#5b616c;--snk-highlight:var(--garage-accent-dark,#4f8ff7);--snk-node:#979da7;--snk-node-highlight:var(--garage-accent-dark,#4f8ff7);--snk-surface:var(--garage-surface-dark,#1a1b1e);
-  --snk-path-start:#2448b0;--snk-path:#4f8ff7;--snk-path-end:#c4dafd;--snk-band-lit:#e6fbff;--snk-band-dither:#e6fbff;--snk-band-glow:#d6f7ff;--snk-track:.26;--snk-bloom:.85;
+  --snk-path-start:#2448b0;--snk-path:#4f8ff7;--snk-path-end:#c4dafd;--snk-band-lit:#e6fbff;--snk-band-dither:#e6fbff;--snk-band-glow:#d6f7ff;--snk-glow-spark:var(--garage-glow-spark-dark,#f08bd0);--snk-glow-violet:var(--garage-glow-violet-dark,#8b7cf6);--snk-glow-hot:var(--garage-glow-hot-dark,#eaf6ff);--snk-track:.26;--snk-bloom:.85;
   --snk-text:var(--garage-text-dark,#d1d5db);--snk-text-muted:var(--garage-text-muted-dark,#9ca3af);--snk-text-strong:var(--garage-text-strong-dark,#f9fafb);--snk-tip-bg:var(--garage-tip-bg-dark,#232428);--snk-tip-text:var(--garage-tip-text-dark,#f3f4f6);--snk-tip-border:var(--garage-tip-border-dark,rgba(255,255,255,.08));
 }
 @media (forced-colors:active){
 .snk{--garage-dim:1!important;--garage-tip-note:1!important}
-.snk,.snk-theme{--snk-band:GrayText!important;--snk-highlight:Highlight!important;--snk-node:CanvasText!important;--snk-node-highlight:Highlight!important;--snk-surface:Canvas!important;--snk-path-start:Highlight!important;--snk-path:Highlight!important;--snk-path-end:Highlight!important;--snk-band-lit:Highlight!important;--snk-band-dither:Highlight!important;--snk-band-glow:Highlight!important;--snk-text:CanvasText!important;--snk-text-muted:CanvasText!important;--snk-text-strong:CanvasText!important;--snk-tip-bg:Canvas!important;--snk-tip-text:CanvasText!important;--snk-tip-border:CanvasText!important}
+.snk,.snk-theme{--snk-band:GrayText!important;--snk-highlight:Highlight!important;--snk-node:CanvasText!important;--snk-node-highlight:Highlight!important;--snk-surface:Canvas!important;--snk-path-start:Highlight!important;--snk-path:Highlight!important;--snk-path-end:Highlight!important;--snk-band-lit:Highlight!important;--snk-band-dither:Highlight!important;--snk-band-glow:Highlight!important;--snk-glow-spark:Highlight!important;--snk-glow-violet:Highlight!important;--snk-glow-hot:Highlight!important;--snk-text:CanvasText!important;--snk-text-muted:CanvasText!important;--snk-text-strong:CanvasText!important;--snk-tip-bg:Canvas!important;--snk-tip-text:CanvasText!important;--snk-tip-border:CanvasText!important}
 .snk{forced-color-adjust:none}
 .snk .snk-band{mask:none!important}
-.snk-grain,.snk-light,.snk-bloom{display:none}
+.snk-grain,.snk-light,.snk-bloom,.snk-spark{display:none}
 }
 `;

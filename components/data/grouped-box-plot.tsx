@@ -1,7 +1,7 @@
 "use client";
 // Grouped box plot · MIT License · (c) 2026 Bryan Oh · https://ui.bryangarage.dev/components/grouped-box-plot
 
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 
 /**
  * Where a tooltip goes beside a mouse pointer: its top left 12px right of and
@@ -159,9 +159,41 @@ export function placeTipBeside(p: { x0: number; x1: number; y: number; tipW: num
   return { left: clamp((x0 + x1) / 2 - tipW / 2, 0, chartW - tipW), top: y - gap - tipH };
 }
 
-/** Unmarked dots: past 150 readings in a group they shrink and fade, or they would hide the box and median. */
-export function dotLook(count: number): { r: number; opacity: number } {
-  return count > 150 ? { r: 2, opacity: 0.45 } : { r: 3, opacity: 0.85 };
+/** Past this many readings a group's dots are dense: smaller and fainter, and its solid box covers its own. */
+const DENSE = 150;
+
+/** Unmarked dots. Small at rest, so the boxes read first; a group's dots grow to full size while it is
+ *  pointed at (`lifted`), and the reading pointed at one step more. A reading past a limit is always full size. Past 150 readings in a group they are
+ *  smaller and fainter again, or they would hide the box and median. */
+export function dotLook(count: number, lifted = false): { r: number; opacity: number } {
+  const dense = count > DENSE;
+  return { r: (dense ? 1.5 : 2) + (lifted ? 1 : 0), opacity: dense ? 0.45 : 0.85 };
+}
+
+/** The box of the group asked about is solid: the first three steps of the solid ramp, deep at the
+ *  low end of the value axis and the accent at the high end. No cyan and no pale tip, which belong
+ *  to a mark that ends at its value. */
+export const RAMP = ["ramp-deep", "ramp-low", "highlight"] as const;
+/** The quiet film grain over that box: gray noise laid over it as an overlay, clipped to the box. */
+export const GRAIN = { baseFrequency: 1.7, numOctaves: 2, slope: 0.55 };
+
+/** The ramp's line, from the box's 25% edge (`low`) to its 75% edge (`high`), in chart pixels:
+ *  up when the boxes stand, to the right when they lie on their side. `across` is the box's middle. */
+export function rampLine(vertical: boolean, low: number, high: number, across: number) {
+  return vertical ? { x1: across, y1: low, x2: across, y2: high } : { x1: low, y1: across, x2: high, y2: across };
+}
+
+/** A reading's colour: red past a limit, white on the solid box of the group asked about (`on`),
+ *  where gray would be lost, and gray everywhere else. */
+export function dotInk(v: number, limits: Limits, stats: Stats, on: boolean): string {
+  if (v > limits.upper || v < limits.lower) return "var(--_gbp-over)";
+  return on && v >= stats.p25 && v <= stats.p75 ? "var(--_gbp-dot-on)" : "var(--_gbp-dot)";
+}
+
+/** Whether the solid box (`on`) hides a reading: past 150 readings its white dots would pile into a
+ *  white block over it, so the box covers the ones inside it. A reading past a limit always shows. */
+export function covered(v: number, limits: Limits, stats: Stats, on: boolean): boolean {
+  return on && stats.count > DENSE && v >= stats.p25 && v <= stats.p75 && v <= limits.upper && v >= limits.lower;
 }
 
 /** Where a key moves the selection. Up and Down change group and land on its summary. Left and
@@ -449,6 +481,10 @@ export function GroupedBoxPlot({
   const wrap = useRef<HTMLDivElement>(null);
   const svg = useRef<SVGSVGElement>(null);
   const tipEl = useRef<HTMLDivElement>(null);
+  // ids for the solid box's ramp and grain, unique to this chart on the page
+  const uid = useId().replace(/[^a-zA-Z0-9]/g, "");
+  const rampId = `gbp-ramp-${uid}`;
+  const grainId = `gbp-grain-${uid}`;
   // the tooltip follows a mouse pointer; a tap or a key puts it back on its target
   const mouse = useRef<{ x: number; y: number } | null>(null);
   const follow = (e: PointerEvent) => {
@@ -596,7 +632,8 @@ export function GroupedBoxPlot({
     const b = P(Math.max(at0, at1), ac1);
     return { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), width: Math.abs(b.x - a.x), height: Math.abs(b.y - a.y) };
   };
-  const dotAcross = (g: number, i: number) => mid(g) + (((i * 7) % 13) - 6) * band(g).jitter;
+  // Readings come in value order, so a spread stepped by index lines them up in slants: scramble it.
+  const dotAcross = (g: number, i: number) => mid(g) + ((Math.imul(i ^ (i >>> 3), 0x45d9f3b) >>> 0) % 13 - 6) * band(g).jitter;
   const aLo = val(lim.lower);
   const aHi = val(lim.upper);
   const lastBand = band(Math.max(1, n) - 1);
@@ -659,6 +696,10 @@ export function GroupedBoxPlot({
   })();
 
   const tipKey = tip ? [tip.title, ...tip.rows.flat(), tip.note].join("|") : "";
+  // the swatch beside the first row: the colour its box or its dot is drawn in
+  const tipInk = !cur || !curRow ? undefined
+    : cur.i == null ? (cur.g === accent ? "var(--_gbp-highlight)" : "var(--_gbp-box-stroke)")
+    : curRow.values[cur.i] > lim.upper || curRow.values[cur.i] < lim.lower ? "var(--_gbp-over)" : "var(--_gbp-dot)";
   // The tooltip is measured, so it can be kept inside the chart.
   useLayoutEffect(() => {
     const el = tipEl.current;
@@ -695,6 +736,7 @@ export function GroupedBoxPlot({
     let best: number | null = null;
     let bd = e.pointerType === "mouse" ? 12 : 20;
     rows[g].values.forEach((v, i) => {
+      if (covered(v, lim, rows[g].stats, g === accent)) return;
       const d = Math.abs(val(v) - at) + Math.abs(dotAcross(g, i) - across) * 0.3;
       if (d < bd) [best, bd] = [i, d];
     });
@@ -740,6 +782,22 @@ export function GroupedBoxPlot({
           onPointerDown={onPoint}
           onPointerLeave={(e) => e.pointerType === "mouse" && select(null)}
         >
+          {accent >= 0 && (
+            <defs>
+              <filter id={grainId} x="0" y="0" width="1" height="1" colorInterpolationFilters="sRGB">
+                <feTurbulence type="fractalNoise" baseFrequency={GRAIN.baseFrequency} numOctaves={GRAIN.numOctaves} seed={7} result="t" />
+                <feColorMatrix in="t" type="saturate" values="0" result="g" />
+                <feComponentTransfer in="g" result="n">
+                  <feFuncR type="linear" slope={GRAIN.slope} intercept={(1 - GRAIN.slope) / 2} />
+                  <feFuncG type="linear" slope={GRAIN.slope} intercept={(1 - GRAIN.slope) / 2} />
+                  <feFuncB type="linear" slope={GRAIN.slope} intercept={(1 - GRAIN.slope) / 2} />
+                  <feFuncA type="linear" slope={0} intercept={1} />
+                </feComponentTransfer>
+                <feBlend in="n" in2="SourceGraphic" mode="overlay" result="b" />
+                <feComposite in="b" in2="SourceGraphic" operator="in" />
+              </filter>
+            </defs>
+          )}
           <g visibility="hidden">
             {rows.map((r, i) => (
               <text key={i} className={i === accent ? "gbp-strong" : undefined} data-measure={`name:${i}`}>{r.name}</text>
@@ -766,7 +824,7 @@ export function GroupedBoxPlot({
               const b = band(g);
               const c = mid(g);
               const half = b.box / 2;
-              const look = dotLook(s.count);
+              const look = dotLook(s.count, cur?.g === g);
               const step = Math.min(22, 440 / Math.max(1, s.count));
               // The box, whiskers and median grow out from the median, one group after another.
               const o = P(val(s.median), c);
@@ -781,7 +839,19 @@ export function GroupedBoxPlot({
                       <line {...seg(val(s.min), c, val(s.max), c)} stroke="var(--_gbp-whisker)" style={{ strokeWidth: "var(--garage-stroke-line,1.5px)" }} strokeLinecap="round" />
                       <line {...seg(val(s.min), c - 5, val(s.min), c + 5)} stroke="var(--_gbp-whisker)" style={{ strokeWidth: "var(--garage-stroke-line,1.5px)" }} strokeLinecap="round" />
                       <line {...seg(val(s.max), c - 5, val(s.max), c + 5)} stroke="var(--_gbp-whisker)" style={{ strokeWidth: "var(--garage-stroke-line,1.5px)" }} strokeLinecap="round" />
-                      <rect className={`gbp-box${on ? " gbp-focus" : ""}`} {...box(val(s.p25), val(s.p75), c - half, c + half)} rx={3} />
+                      {on ? (
+                        <>
+                          {/* The group asked about: a solid box, its ramp running along the value axis, the grain over it. */}
+                          <linearGradient id={rampId} gradientUnits="userSpaceOnUse" {...rampLine(vertical, val(s.p25), val(s.p75), c)}>
+                            {RAMP.map((name, k) => (
+                              <stop key={name} offset={k / (RAMP.length - 1)} style={{ stopColor: `var(--_gbp-${name})` }} />
+                            ))}
+                          </linearGradient>
+                          <rect className="gbp-solid" {...box(val(s.p25), val(s.p75), c - half, c + half)} rx={3} fill={`url(#${rampId})`} filter={`url(#${grainId})`} />
+                        </>
+                      ) : (
+                        <rect className="gbp-box" {...box(val(s.p25), val(s.p75), c - half, c + half)} rx={3} />
+                      )}
                     </g>
                   )}
                   {loading && (
@@ -794,6 +864,8 @@ export function GroupedBoxPlot({
                     <text className="gbp-muted" {...P((aLo + aHi) / 2, c)} dy={4} textAnchor="middle">{t.empty}</text>
                   )}
                   {r.values.map((v, i) => {
+                    // a covered reading still shows while the keyboard is on it, with its ring
+                    if (covered(v, lim, s, on) && !(cur?.g === g && cur.i === i)) return null;
                     const p = P(val(v), dotAcross(g, i));
                     return (
                       <circle
@@ -802,8 +874,8 @@ export function GroupedBoxPlot({
                         style={{ animationDelay: `${Math.round(g * timing.row + timing.dots + i * step)}ms` }}
                         cx={p.x}
                         cy={p.y}
-                        r={look.r}
-                        fill={v > lim.upper || v < lim.lower ? "var(--_gbp-over)" : "var(--_gbp-dot)"}
+                        r={cur?.g === g && cur.i === i ? look.r + 1 : v > lim.upper || v < lim.lower ? dotLook(s.count, true).r : look.r}
+                        fill={dotInk(v, lim, s, on)}
                         fillOpacity={look.opacity}
                       />
                     );
@@ -874,9 +946,10 @@ export function GroupedBoxPlot({
       )}
       {tip && tipAt && (
         <div ref={tipEl} className="gbp-tip" style={tipAt} aria-hidden="true">
-          <b>{tip.title}</b>
-          {tip.rows.map(([k, v]) => (
-            <span key={k}>
+          <span className="gbp-tip-title">{tip.title}</span>
+          {tip.rows.map(([k, v], i) => (
+            <span key={k} className="gbp-tip-row">
+              <i style={i === 0 ? { background: tipInk } : undefined} />
               {k}
               <em>{v}</em>
             </span>
@@ -894,7 +967,8 @@ export function GroupedBoxPlot({
 /** The room words are never red: ink past a limit (the mark shows it), the accent on the group asked about. */
 export const roomInk = (over: boolean, on: boolean) => (on && !over ? "var(--_gbp-highlight)" : "var(--_gbp-text-strong)");
 
-// One gray for everything, one accent for the box of the group to look at, red only past a
+// One gray for everything, one accent for the box of the group to look at (a solid ramp that
+// ends in the accent, its dots white), red only past a
 // limit (checked for colour-blind separation in both modes). The chart draws with
 // private --_gbp-* copies that read the public --gbp-* first and fall back to these
 // defaults, so --gbp-* set on the chart (className) or on any parent wins. gbp-dark,
@@ -902,15 +976,17 @@ export const roomInk = (over: boolean, on: boolean) => (on && !over ? "var(--_gb
 // gives things outside the chart, a legend say, the same public variables.
 const LIGHT = {
   band: "#f3f4f6", whisker: "#9ca3af", box: "#e5e7eb", "box-stroke": "#c4c8cf", median: "#111827",
-  limit: "var(--garage-text,#374151)", dot: "var(--garage-gray,#8b929c)", highlight: "var(--garage-accent,#2563eb)", over: "var(--garage-over,#dc2626)",
+  limit: "var(--garage-text,#374151)", dot: "var(--garage-gray,#8b929c)", "dot-on": "#ffffff", highlight: "var(--garage-accent,#2563eb)", over: "var(--garage-over,#dc2626)",
+  "ramp-deep": "var(--garage-ramp-deep,#4347c9)", "ramp-low": "var(--garage-ramp-low,#3f52e0)",
   text: "var(--garage-text,#374151)", "text-muted": "var(--garage-text-muted,#6b7280)", "text-strong": "var(--garage-text-strong,#111827)", ring: "#111827",
-  "tip-bg": "var(--garage-tip-bg,#111827)", "tip-text": "var(--garage-tip-text,#f9fafb)",
+  "tip-bg": "var(--garage-tip-bg,#ffffff)", "tip-text": "var(--garage-tip-text,#111827)", "tip-border": "var(--garage-tip-border,rgba(17,24,39,.1))",
 };
 const DARK: typeof LIGHT = {
   band: "#25272b", whisker: "#4b5058", box: "rgba(255,255,255,.07)", "box-stroke": "#4b5058", median: "#f3f4f6",
-  limit: "var(--garage-text-dark,#d1d5db)", dot: "var(--garage-gray-dark,#6b7280)", highlight: "var(--garage-accent-dark,#4f8ff7)", over: "var(--garage-over-dark,#ef4444)",
+  limit: "var(--garage-text-dark,#d1d5db)", dot: "var(--garage-gray-dark,#6b7280)", "dot-on": "#ffffff", highlight: "var(--garage-accent-dark,#4f8ff7)", over: "var(--garage-over-dark,#ef4444)",
+  "ramp-deep": "var(--garage-ramp-deep-dark,#3d46c2)", "ramp-low": "var(--garage-ramp-low-dark,#4a5fe6)",
   text: "var(--garage-text-dark,#d1d5db)", "text-muted": "var(--garage-text-muted-dark,#9ca3af)", "text-strong": "var(--garage-text-strong-dark,#f9fafb)", ring: "#f9fafb",
-  "tip-bg": "var(--garage-tip-bg-dark,#f9fafb)", "tip-text": "var(--garage-tip-text-dark,#111827)",
+  "tip-bg": "var(--garage-tip-bg-dark,#232428)", "tip-text": "var(--garage-tip-text-dark,#f3f4f6)", "tip-border": "var(--garage-tip-border-dark,rgba(255,255,255,.08))",
 };
 const own = (p: typeof LIGHT) => Object.entries(p).map(([k, v]) => `--_gbp-${k}:var(--gbp-${k},${v})`).join(";");
 const shared = (p: typeof LIGHT) => Object.entries(p).map(([k, v]) => `--gbp-${k}:${v}`).join(";");
@@ -933,11 +1009,10 @@ export const GROUPED_BOX_PLOT_CSS = `
 .gbp .gbp-strong{font-weight:var(--garage-weight-strong,600);fill:var(--_gbp-text-strong)}
 .gbp .gbp-room{font-weight:var(--garage-weight-strong,600)}
 .gbp .gbp-box{fill:var(--_gbp-box)}
-.gbp .gbp-box.gbp-focus{fill:color-mix(in srgb,var(--_gbp-highlight) 16%,transparent)}
 .gbp .gbp-edge{fill:none;stroke:var(--_gbp-box-stroke);stroke-width:var(--garage-stroke-hair,1px)}
-.gbp .gbp-edge.gbp-focus{stroke:var(--_gbp-highlight);stroke-width:var(--garage-stroke-line,1.5px)}
+.gbp .gbp-edge.gbp-focus{stroke:none}
 .gbp .gbp-edge.gbp-on{stroke:var(--_gbp-ring);stroke-width:var(--garage-stroke-strong,2px)}
-.gbp .gbp-pt{transition:fill var(--garage-duration-state,.15s) ease}
+.gbp .gbp-pt{transition:fill var(--garage-duration-state,.15s) ease,r var(--garage-duration-state,.15s) ease}
 .gbp .gbp-row{transition:opacity var(--garage-duration-state,.15s) ease}
 .gbp .gbp-dim{opacity:var(--garage-dim,.35)}
 .gbp .gbp-pt.gbp-on{stroke:var(--_gbp-ring);stroke-width:var(--garage-stroke-strong,2px);fill-opacity:1}
@@ -952,20 +1027,22 @@ export const GROUPED_BOX_PLOT_CSS = `
 @keyframes gbp-fade{from{opacity:0}}
 .gbp .gbp-skel{animation:gbp-pulse var(--garage-duration-pulse,1.1s) ease-in-out infinite alternate}
 @keyframes gbp-pulse{from{opacity:var(--garage-pulse,.35)}}
-@media (prefers-reduced-motion:reduce){.gbp-play .gbp-pt,.gbp-play .gbp-late,.gbp .gbp-skel,.gbp-play .gbp-grow,.gbp-play .gbp-grow-y{animation:none}.gbp .gbp-row{transition:none}}
+@media (prefers-reduced-motion:reduce){.gbp-play .gbp-pt,.gbp-play .gbp-late,.gbp .gbp-skel,.gbp-play .gbp-grow,.gbp-play .gbp-grow-y{animation:none}.gbp .gbp-row,.gbp .gbp-pt{transition:none}}
 .gbp-tip{position:absolute;z-index:2;pointer-events:none;
-  display:grid;gap:var(--garage-tip-gap,4px);box-sizing:border-box;width:max-content;min-width:var(--garage-tip-min-width,140px);max-width:min(100%,var(--garage-tip-max-width,240px));padding:var(--garage-tip-padding,8px 12px);border-radius:var(--garage-radius,8px);background:var(--_gbp-tip-bg);color:var(--_gbp-tip-text);
-  font-size:12px;line-height:var(--garage-leading-tip,1.35);white-space:nowrap;box-shadow:var(--garage-shadow,0 6px 20px rgba(0,0,0,.18))}
+  display:grid;gap:var(--garage-tip-gap,4px);box-sizing:border-box;width:max-content;min-width:var(--garage-tip-min-width,160px);max-width:min(100%,var(--garage-tip-max-width,240px));padding:var(--garage-tip-padding,8px 12px);border:var(--garage-stroke-hair,1px) solid var(--_gbp-tip-border);border-radius:var(--garage-radius-tip,12px);background:var(--_gbp-tip-bg);color:var(--_gbp-tip-text);
+  font-size:12px;line-height:var(--garage-leading-tip,1.35);white-space:nowrap;box-shadow:var(--garage-shadow,0 8px 24px -8px rgba(0,0,0,.24))}
 .gbp-tip[data-follow]{inset-inline-start:var(--tip-x)!important;inset-block-start:var(--tip-y)!important;inset-inline-end:auto!important;inset-block-end:auto!important;margin:0!important;transform:none!important;transition:none!important}
-.gbp-tip b{font-weight:var(--garage-weight-strong,600)}
-.gbp-tip span{display:flex;justify-content:space-between;gap:var(--garage-value-gap,12px)}
-.gbp-tip em{font-style:normal;opacity:1}
-.gbp-tip small{font-size:12px;opacity:var(--garage-tip-note,.75);white-space:normal}
+.gbp-tip-title{opacity:var(--garage-tip-note,.6)}
+.gbp-tip-row{display:flex;align-items:center;gap:var(--garage-swatch-gap,8px)}
+.gbp-tip-row i{flex:none;width:var(--garage-swatch,8px);height:var(--garage-swatch,8px);border-radius:var(--garage-radius-swatch,2px)}
+.gbp-tip-row em{margin-inline-start:auto;padding-inline-start:var(--garage-value-gap,12px);font-style:normal}
+.gbp-tip small{font-size:12px;opacity:var(--garage-tip-note,.6);white-space:normal}
 .gbp-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 @media (forced-colors:active){
 .gbp{--garage-dim:1!important;--garage-tip-note:1!important}
-.gbp{forced-color-adjust:none;--_gbp-band:Canvas!important;--_gbp-whisker:CanvasText!important;--_gbp-box:Canvas!important;--_gbp-box-stroke:CanvasText!important;--_gbp-median:CanvasText!important;--_gbp-limit:CanvasText!important;--_gbp-dot:CanvasText!important;--_gbp-highlight:Highlight!important;--_gbp-over:LinkText!important;--_gbp-text:CanvasText!important;--_gbp-text-muted:CanvasText!important;--_gbp-text-strong:CanvasText!important;--_gbp-ring:CanvasText!important;--_gbp-tip-bg:Canvas!important;--_gbp-tip-text:CanvasText!important}
-.gbp-theme{--gbp-band:Canvas!important;--gbp-whisker:CanvasText!important;--gbp-box:Canvas!important;--gbp-box-stroke:CanvasText!important;--gbp-median:CanvasText!important;--gbp-limit:CanvasText!important;--gbp-dot:CanvasText!important;--gbp-highlight:Highlight!important;--gbp-over:LinkText!important;--gbp-text:CanvasText!important;--gbp-text-muted:CanvasText!important;--gbp-text-strong:CanvasText!important;--gbp-ring:CanvasText!important;--gbp-tip-bg:Canvas!important;--gbp-tip-text:CanvasText!important}
-.gbp-tip{outline:var(--garage-stroke-hair,1px) solid CanvasText}
+.gbp{forced-color-adjust:none;--_gbp-band:Canvas!important;--_gbp-whisker:CanvasText!important;--_gbp-box:Canvas!important;--_gbp-box-stroke:CanvasText!important;--_gbp-median:CanvasText!important;--_gbp-limit:CanvasText!important;--_gbp-dot:CanvasText!important;--_gbp-dot-on:CanvasText!important;--_gbp-ramp-deep:Highlight!important;--_gbp-ramp-low:Highlight!important;--_gbp-highlight:Highlight!important;--_gbp-over:LinkText!important;--_gbp-text:CanvasText!important;--_gbp-text-muted:CanvasText!important;--_gbp-text-strong:CanvasText!important;--_gbp-ring:CanvasText!important;--_gbp-tip-bg:Canvas!important;--_gbp-tip-text:CanvasText!important;--_gbp-tip-border:CanvasText!important}
+.gbp-theme{--gbp-band:Canvas!important;--gbp-whisker:CanvasText!important;--gbp-box:Canvas!important;--gbp-box-stroke:CanvasText!important;--gbp-median:CanvasText!important;--gbp-limit:CanvasText!important;--gbp-dot:CanvasText!important;--gbp-dot-on:CanvasText!important;--gbp-ramp-deep:Highlight!important;--gbp-ramp-low:Highlight!important;--gbp-highlight:Highlight!important;--gbp-over:LinkText!important;--gbp-text:CanvasText!important;--gbp-text-muted:CanvasText!important;--gbp-text-strong:CanvasText!important;--gbp-ring:CanvasText!important;--gbp-tip-bg:Canvas!important;--gbp-tip-text:CanvasText!important;--gbp-tip-border:CanvasText!important}
+.gbp .gbp-solid{fill:Canvas;filter:none}
+.gbp .gbp-edge.gbp-focus{stroke:Highlight}
 }
 `;

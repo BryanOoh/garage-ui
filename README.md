@@ -9,7 +9,7 @@
   <img alt="0 dependencies" src="https://img.shields.io/badge/dependencies-0-18181b?style=flat-square">
   <img alt="1 file per chart" src="https://img.shields.io/badge/1%20file-per%20chart-18181b?style=flat-square">
   <a href="#install"><img alt="shadcn registry" src="https://img.shields.io/badge/shadcn-registry-18181b?style=flat-square"></a>
-  <a href="#components"><img alt="10 components" src="https://img.shields.io/badge/components-10-2563eb?style=flat-square"></a>
+  <a href="#components"><img alt="13 components" src="https://img.shields.io/badge/components-13-2563eb?style=flat-square"></a>
 </p>
 
 <p align="center">
@@ -74,7 +74,7 @@ Every chart on this page runs on mock data.
 <td width="50%" valign="top">
 <a href="https://ui.bryangarage.dev/components/bar-chart"><picture>
 <source media="(prefers-color-scheme: dark)" srcset=".github/assets/showcase/bar-chart-dark.gif">
-<img alt="Bar chart: display failure rate for six mock suppliers, highest first" src=".github/assets/showcase/bar-chart.gif" width="100%">
+<img alt="Bar chart: display failure rate for six mock suppliers, highest first, shown in its solid, dither and glow looks" src=".github/assets/showcase/bar-chart.gif" width="100%">
 </picture></a>
 <br><a href="https://ui.bryangarage.dev/components/bar-chart"><b>Bar chart</b></a><br>
 <sub>Horizontal bars, highest first, with an accent for the bar you asked about and a limit that turns the part past it red.</sub>
@@ -84,7 +84,7 @@ Every chart on this page runs on mock data.
 <td width="50%" valign="top">
 <a href="https://ui.bryangarage.dev/components/stacked-bar-chart"><picture>
 <source media="(prefers-color-scheme: dark)" srcset=".github/assets/showcase/stacked-bar-chart-dark.gif">
-<img alt="Stacked bar chart: display failure rate for six mock suppliers, each bar split into three failure types and Other" src=".github/assets/showcase/stacked-bar-chart.gif" width="100%">
+<img alt="Stacked bar chart: display failure rate for six mock suppliers, each bar split into three failure types and Other, shown in its solid, dither and glow looks" src=".github/assets/showcase/stacked-bar-chart.gif" width="100%">
 </picture></a>
 <br><a href="https://ui.bryangarage.dev/components/stacked-bar-chart"><b>Stacked bar chart</b></a><br>
 <sub>Horizontal bars split into up to three named parts and Other, highest total first, with one tooltip that lists every part.</sub>
@@ -92,7 +92,7 @@ Every chart on this page runs on mock data.
 <td width="50%" valign="top">
 <a href="https://ui.bryangarage.dev/components/line-chart"><picture>
 <source media="(prefers-color-scheme: dark)" srcset=".github/assets/showcase/line-chart-dark.gif">
-<img alt="Line chart: how one line changed over time against another, with a target and the events that explain a bend" src=".github/assets/showcase/line-chart.gif" width="100%">
+<img alt="Line chart: how one line changed over time against another, with a target and the events that explain a bend, shown in its solid, dither and glow looks" src=".github/assets/showcase/line-chart.gif" width="100%">
 </picture></a>
 <br><a href="https://ui.bryangarage.dev/components/line-chart"><b>Line chart</b></a><br>
 <sub>Two or three lines over time against a limit, each named at its end, with one tooltip that reads them all at once.</sub>
@@ -102,7 +102,7 @@ Every chart on this page runs on mock data.
 <td width="50%" valign="top">
 <a href="https://ui.bryangarage.dev/components/sankey"><picture>
 <source media="(prefers-color-scheme: dark)" srcset=".github/assets/showcase/sankey-dark.gif">
-<img alt="Sankey: where a mock month of pay went, split step by step into bills, food, savings and fun, with the part the question asked about in the accent" src=".github/assets/showcase/sankey.gif" width="100%">
+<img alt="Sankey: where a mock app's visitors went in a month, step by step from where they came in to sign-up, activation and churn, with the part the question asked about in the accent, shown in its solid, dither and glow looks" src=".github/assets/showcase/sankey.gif" width="100%">
 </picture></a>
 <br><a href="https://ui.bryangarage.dev/components/sankey"><b>Sankey</b></a><br>
 <sub>Where an amount went, step by step, with every node named with its value and only the part past a limit in red.</sub>
@@ -110,7 +110,7 @@ Every chart on this page runs on mock data.
 <td width="50%" valign="top">
 <a href="https://ui.bryangarage.dev/components/donut-chart"><picture>
 <source media="(prefers-color-scheme: dark)" srcset=".github/assets/showcase/donut-chart-dark.gif">
-<img alt="Donut chart: a mock app's paying subscribers by plan, five slices each named with its share, the Annual plan in the accent and the smallest plans folded into Other" src=".github/assets/showcase/donut-chart.gif" width="100%">
+<img alt="Donut chart: a mock app's paying subscribers by plan, five slices each named with its share, the Annual plan in the accent and the smallest plans folded into Other, shown in its solid and dither looks" src=".github/assets/showcase/donut-chart.gif" width="100%">
 </picture></a>
 <br><a href="https://ui.bryangarage.dev/components/donut-chart"><b>Donut chart</b></a><br>
 <sub>What share each part has of one whole: five slices at most, every slice named with its share, the one asked about in blue.</sub>
@@ -128,10 +128,40 @@ Every chart on this page runs on mock data.
 <td width="50%" valign="top">
 <a href="https://ui.bryangarage.dev/components/column-chart"><picture>
 <source media="(prefers-color-scheme: dark)" srcset=".github/assets/showcase/column-chart-dark.gif">
-<img alt="Column chart: how each period went, a vertical bar per week of mock hours worked, oldest first, against a 40-hour limit" src=".github/assets/showcase/column-chart.gif" width="100%">
+<img alt="Column chart: how each period went, a vertical bar per week of mock hours worked, oldest first, against a 40-hour limit, shown in its solid, dither and glow looks" src=".github/assets/showcase/column-chart.gif" width="100%">
 </picture></a>
 <br><a href="https://ui.bryangarage.dev/components/column-chart"><b>Column chart</b></a><br>
 <sub>Vertical bars, one per period, oldest first, with an accent for the period you asked about and a limit that turns the part past it red.</sub>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<a href="https://ui.bryangarage.dev/components/prompt-input"><picture>
+<source media="(prefers-color-scheme: dark)" srcset=".github/assets/showcase/prompt-input-dark.gif">
+<img alt="Prompt input: where a person writes to an assistant, with one button that sends and turns into Stop while a mock reply streams in" src=".github/assets/showcase/prompt-input.gif" width="100%">
+</picture></a>
+<br><a href="https://ui.bryangarage.dev/components/prompt-input"><b>Prompt input</b></a><br>
+<sub>Where a person writes to an assistant: it grows with the text, sends on Enter, and its one button turns into Stop while the answer comes in.</sub>
+</td>
+<td width="50%" valign="top">
+<a href="https://ui.bryangarage.dev/components/message"><picture>
+<source media="(prefers-color-scheme: dark)" srcset=".github/assets/showcase/message-dark.gif">
+<img alt="Message: a user question and an assistant answer that streams in without jumping, with formatted text, a code block with Copy, a list, and a live bar chart inside the answer, on mock data" src=".github/assets/showcase/message.gif" width="100%">
+</picture></a>
+<br><a href="https://ui.bryangarage.dev/components/message"><b>Message</b></a><br>
+<sub>A user or assistant chat message with light formatting, code blocks with Copy, room for a chart inside the answer, and text that streams in without jumping.</sub>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<a href="https://ui.bryangarage.dev/components/thinking-state"><picture>
+<source media="(prefers-color-scheme: dark)" srcset=".github/assets/showcase/thinking-state-dark.gif">
+<img alt="Thinking state: what an agent is doing while it works, the step it is on in words beside a moving infinity mark and a ticking time, folded to one line once it is done" src=".github/assets/showcase/thinking-state.gif" width="100%">
+</picture></a>
+<br><a href="https://ui.bryangarage.dev/components/thinking-state"><b>Thinking state</b></a><br>
+<sub>The step an agent is on and how long it has run, folded to one line when it is done, with every step a click away.</sub>
+</td>
+<td width="50%" valign="top">
 </td>
 </tr>
 </table>
@@ -200,7 +230,7 @@ No `@` path alias (a new Vite app has none)? Use `src/components` and
 ### With your coding agent
 
 - **Prompt.** Tell Claude Code, Cursor or Codex:
-  `Add the bar chart from https://ui.bryangarage.dev/r/bar-chart.json`.
+  `Add the bar chart from https://ui.bryangarage.dev/r/bar-chart.json to components/, then render it once on the home page with its usage example from https://ui.bryangarage.dev/llms-full.txt. Change nothing else.`
 - **llms.txt.** The site publishes [`/llms.txt`](https://ui.bryangarage.dev/llms.txt)
   and [`/llms-full.txt`](https://ui.bryangarage.dev/llms-full.txt): what each
   component is for, when to pick something else, its props and its theme
@@ -278,12 +308,14 @@ Loading it is optional: without it, every chart draws exactly the same.
 
 ## Components
 
-All 10 components, grouped the same way as on the site. Each name links to
+All 13 components, grouped the same way as on the site. Each name links to
 its live page; the source is `components/<group>/<name>.tsx`.
 
 | Group | Components | Source |
 | --- | --- | --- |
 | **Data** (10) | [Box plot with limits](https://ui.bryangarage.dev/components/box-plot-with-limits) · [Grouped box plot](https://ui.bryangarage.dev/components/grouped-box-plot) · [Sparkline](https://ui.bryangarage.dev/components/sparkline) · [Bar chart](https://ui.bryangarage.dev/components/bar-chart) · [Stacked bar chart](https://ui.bryangarage.dev/components/stacked-bar-chart) · [Line chart](https://ui.bryangarage.dev/components/line-chart) · [Sankey](https://ui.bryangarage.dev/components/sankey) · [Donut chart](https://ui.bryangarage.dev/components/donut-chart) · [Scatter plot](https://ui.bryangarage.dev/components/scatter-plot) · [Column chart](https://ui.bryangarage.dev/components/column-chart) | [`data/`](components/data) |
+| **Chat** (2) | [Prompt input](https://ui.bryangarage.dev/components/prompt-input) · [Message](https://ui.bryangarage.dev/components/message) | [`chat/`](components/chat) |
+| **Agents** (1) | [Thinking state](https://ui.bryangarage.dev/components/thinking-state) | [`agents/`](components/agents) |
 
 ## Licence
 

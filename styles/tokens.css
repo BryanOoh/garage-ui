@@ -25,10 +25,44 @@
   --garage-grid-dark: #26282c;
   --garage-axis: #c4c8cf;
   --garage-axis-dark: #4b5058;
-  --garage-tip-bg: #111827;
-  --garage-tip-bg-dark: #f9fafb;
-  --garage-tip-text: #f9fafb;
-  --garage-tip-text-dark: #111827;
+  --garage-tip-bg: #ffffff;
+  --garage-tip-bg-dark: #232428;
+  --garage-tip-text: #111827;
+  --garage-tip-text-dark: #f3f4f6;
+  --garage-tip-border: rgba(17,24,39,.1);
+  --garage-tip-border-dark: rgba(255,255,255,.08);
+  /* Used only by a chart drawn with visual="glow": the lit mark's ramp and its sparks. */
+  --garage-glow-low: #4a45d8;
+  --garage-glow-low-dark: #3536a8;
+  --garage-glow-mid: #5b5ef0;
+  --garage-glow-mid-dark: #6d86f6;
+  --garage-glow-high: #0e9fbf;
+  --garage-glow-high-dark: #67d4f0;
+  --garage-glow-spark: #e11d74;
+  --garage-glow-spark-dark: #f08bd0;
+  --garage-glow-violet: #7c3aed;
+  --garage-glow-violet-dark: #8b7cf6;
+  --garage-glow-hot: #1e1b4b;
+  --garage-glow-hot-dark: #eaf6ff;
+  --garage-glow-flare: #7f1d1d;
+  --garage-glow-flare-dark: #ffd0d0;
+  /* The colour ramps of solid and dither: toward the value, and past a limit. */
+  --garage-ramp-deep: #4347c9;
+  --garage-ramp-deep-dark: #3d46c2;
+  --garage-ramp-low: #3f52e0;
+  --garage-ramp-low-dark: #4a5fe6;
+  --garage-ramp-high: #0369a1;
+  --garage-ramp-high-dark: #7fe0fa;
+  --garage-ramp-tip: #67e8f9;
+  --garage-ramp-tip-dark: #d6f7ff;
+  --garage-over-deep: #b32020;
+  --garage-over-deep-dark: #a31919;
+  --garage-over-warm: #f05a28;
+  --garage-over-warm-dark: #f8572f;
+  --garage-over-high: #fb923c;
+  --garage-over-high-dark: #ffab5c;
+  --garage-over-tip: #fdba74;
+  --garage-over-tip-dark: #ffcf8a;
 
   /* Type */
   --garage-weight: 400;
@@ -37,12 +71,12 @@
 
   /* Shape */
   --garage-radius: 8px;
+  --garage-radius-tip: 12px;
   --garage-radius-mark: 4px;
   --garage-radius-swatch: 2px;
   --garage-ring: 2px;
   --garage-ring-offset: 2px;
   --garage-swatch: 8px;
-  --garage-swatch-line: 12px;
   --garage-bar: 16px;
 
   /* Stroke: lengths, write them with px */
@@ -52,7 +86,7 @@
   --garage-halo: 4px;
 
   /* Elevation */
-  --garage-shadow: 0 6px 20px rgba(0,0,0,.18);
+  --garage-shadow: 0 8px 24px -8px rgba(0,0,0,.24);
 
   /* Space, on a 4px scale: 4, 8, 12, 16 */
   --garage-tip-padding: 8px 12px;
@@ -65,14 +99,16 @@
   --garage-list-gap: 8px;
   --garage-legend-gap: 16px;
   --garage-legend-space: 16px;
+  --garage-box-padding: 12px;
+  --garage-control-gap: 8px;
 
   /* Size */
-  --garage-tip-min-width: 140px;
+  --garage-tip-min-width: 160px;
   --garage-tip-max-width: 240px;
 
   /* Opacity */
   --garage-dim: .35;
-  --garage-tip-note: .75;
+  --garage-tip-note: .6;
   --garage-pulse: .35;
 
   /* Motion */

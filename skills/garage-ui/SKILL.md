@@ -1,6 +1,6 @@
 ---
 name: garage-ui
-description: Show numbers as a chart with Garage UI (ui.bryangarage.dev), one-file React charts with zero dependencies, made for AI answers. Use when the user asks for a chart, graph or data visualization in a React app, when a tool result with numbers should be shown in an answer, or when they mention Garage UI or @garage.
+description: Show numbers as a chart with Garage UI (ui.bryangarage.dev), one-file React charts with zero dependencies, made for AI answers, plus a prompt input for the chat around them. Use when the user asks for a chart, graph or data visualization in a React app, when a tool result with numbers should be shown in an answer, or when they mention Garage UI or @garage.
 ---
 
 # Garage UI
@@ -26,9 +26,26 @@ what they mean. Each chart is one `.tsx` file, React only, with zero dependencie
    | Whether two numbers go together | `scatter-plot` |
    | Where a few named items sit among many readings, against a lower and an upper limit | `box-plot-with-limits` |
    | The same measurement across a few groups, against the same two limits | `grouped-box-plot` |
+   | Not a chart: the field where a person writes to the assistant, with Send and Stop | `prompt-input` |
+   | Not a chart: the chat message that holds the answer, its text, code and any chart above | `message` |
+   | Not a chart: what an agent is doing while it works, then what it did | `thinking-state` |
 
 3. Each chart's entry in llms-full.txt also says when to pick something else. If nothing fits, say so and answer
    with a table. Do not force a chart.
+
+## The field a person writes in
+
+For the box where a person writes to the assistant, use `prompt-input`. Pass `onSubmit` (it gets the trimmed
+text), `status` from your request (`"sending"` until the first chunk, `"streaming"` while it comes in, `"idle"` after),
+and `onStop` that aborts the request. When the person picks one of your ready-made prompts, pass `prompt` (`{ title, note?, icon? }`) with `onPromptClear`
+and put its text in `value`: it shows as a card in the field. To take files, pass `onFiles`: the + menu then starts with Upload files, and you show what was picked in `above`.
+For more rows in the + menu, pass `menu`: rows of `{ id, label, group?, checked?,
+onSelect }`, where a row with `checked` is a switch you hold the state of (web search on or off) and a row without is an
+action (open your file picker). For a switch that asks the model to think first, pass `defaultReason` or `reason` with `onReasonChange`. When the
+answer can take more or less work, pass `levels` (`{ id, label, note? }`, least first): a picker by Send opens a slider
+through them. The two do not depend on each other, and `onSubmit` gets `{ reason, level }` as its second argument. For dictation, pass `onVoice` and `listening`, run your own speech
+recognition, and write the words into `value`. Your own extra controls go in `leading` and `toolbar`. Enter sends, Shift+Enter adds a line, and Korean or Japanese input never sends mid-word, so do not
+add your own key handler.
 
 ## Installing
 
@@ -55,8 +72,17 @@ what they mean. Each chart is one `.tsx` file, React only, with zero dependencie
   data: replace them.
 - Say what the question was about. Most charts take `highlight` (the line chart and the grouped box plot call it
   `focus`): pass what the user asked about and the chart draws it in the accent. Where a chart takes `limit` or
-  `limits`, pass the threshold and the part past it turns red. The exact shape of each prop is in llms-full.txt.
+  `limits`, pass the threshold and the part past it turns red. The bar chart also takes
+  `onLimitChange`, so the reader can drag the limit to try another threshold. The exact shape of each prop is in llms-full.txt.
   Do not recolour by hand.
+- The bar, column, line and stacked bar chart take `visual`: `"solid"` (the default), `"dither"` or `"glow"`; the Sankey takes
+  all three, and the donut `"solid"` or `"dither"` (glow draws as solid there). Keep solid unless the user asks for a
+  different look; the words, tooltip and keys are the same in every look.
+- While the tool call is still running, render the chart with `status="loading"` (the bar, column and line chart and
+  both box plots take it), then pass `"ready"` with the data: the chart shows empty tracks while it waits and plays
+  its entrance when the values arrive. Screen readers hear that it is loading.
+- In a chat UI, put the chart inside the answer: `<Message role="assistant" text={intro}>` with the chart as a child,
+  then `<MessageText text={closing} />` for words after it. Pass `status="streaming"` while the text arrives.
 - Props such as `format` are functions, so in the Next.js App Router the file that renders the chart needs
   `"use client";` at the top.
 - A chart redraws for its container's width, so give its parent a width (in a flex column, `width: 100%`). Do not

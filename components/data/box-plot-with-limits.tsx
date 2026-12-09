@@ -637,6 +637,8 @@ export function BoxPlotWithLimits({
 
   const cur = active != null ? pts[active] : null;
   const tip = cur ? tipOf(cur, active! + 1, pts.length, m.limits, stats, t, fmt) : null;
+  // the swatch beside the reading: the colour its dot is drawn in
+  const tipInk = !cur ? undefined : outside(cur.v, m.limits) ? "var(--_sbp-over)" : cur.name ? "var(--_sbp-highlight)" : "var(--_sbp-dot)";
   // Above the dot is the first choice, but the tooltip (about 113px) is taller than the room over
   // the band (about 91px), so it goes beside the dot, on the side with room. It needs its own
   // width for that, so it is placed after it is drawn.
@@ -781,9 +783,10 @@ export function BoxPlotWithLimits({
       )}
       {cur && tip && (
         <div ref={tipRef} className="sbp-tip" style={{ left: cur.x, top: TIP_Y }} aria-hidden="true">
-          <b>{tip.title}</b>
-          {tip.rows.map(([k, v]) => (
-            <span key={k}>
+          <span className="sbp-tip-title">{tip.title}</span>
+          {tip.rows.map(([k, v], i) => (
+            <span key={k} className="sbp-tip-row">
+              <i style={i === 0 ? { background: tipInk } : undefined} />
               {k}
               <em>{v}</em>
             </span>
@@ -814,13 +817,13 @@ const LIGHT = {
   band: "#f3f4f6", whisker: "#9ca3af", box: "#e5e7eb", "box-stroke": "#c4c8cf", median: "#111827",
   limit: "var(--garage-text,#374151)", dot: "var(--garage-gray,#8b929c)", highlight: "var(--garage-accent,#2563eb)", gap: "var(--garage-accent,#2563eb)", over: "var(--garage-over,#dc2626)",
   text: "var(--garage-text,#374151)", "text-muted": "var(--garage-text-muted,#6b7280)", "text-strong": "var(--garage-text-strong,#111827)", ring: "#111827",
-  "tip-bg": "var(--garage-tip-bg,#111827)", "tip-text": "var(--garage-tip-text,#f9fafb)",
+  "tip-bg": "var(--garage-tip-bg,#ffffff)", "tip-text": "var(--garage-tip-text,#111827)", "tip-border": "var(--garage-tip-border,rgba(17,24,39,.1))",
 };
 const DARK: typeof LIGHT = {
   band: "#25272b", whisker: "#4b5058", box: "rgba(255,255,255,.07)", "box-stroke": "#4b5058", median: "#f3f4f6",
   limit: "var(--garage-text-dark,#d1d5db)", dot: "var(--garage-gray-dark,#6b7280)", highlight: "var(--garage-accent-dark,#4f8ff7)", gap: "var(--garage-accent-dark,#4f8ff7)", over: "var(--garage-over-dark,#ef4444)",
   text: "var(--garage-text-dark,#d1d5db)", "text-muted": "var(--garage-text-muted-dark,#9ca3af)", "text-strong": "var(--garage-text-strong-dark,#f9fafb)", ring: "#f9fafb",
-  "tip-bg": "var(--garage-tip-bg-dark,#f9fafb)", "tip-text": "var(--garage-tip-text-dark,#111827)",
+  "tip-bg": "var(--garage-tip-bg-dark,#232428)", "tip-text": "var(--garage-tip-text-dark,#f3f4f6)", "tip-border": "var(--garage-tip-border-dark,rgba(255,255,255,.08))",
 };
 const own = (p: typeof LIGHT) => Object.entries(p).map(([k, v]) => `--_sbp-${k}:var(--sbp-${k},${v})`).join(";");
 const shared = (p: typeof LIGHT) => Object.entries(p).map(([k, v]) => `--sbp-${k}:${v}`).join(";");
@@ -852,18 +855,18 @@ export const BOX_PLOT_WITH_LIMITS_CSS = `
 @keyframes sbp-pulse{from{opacity:var(--garage-pulse,.35)}}
 @media (prefers-reduced-motion:reduce){.sbp-play .sbp-pt,.sbp-play .sbp-late,.sbp .sbp-skel{animation:none}}
 .sbp-tip{position:absolute;z-index:2;pointer-events:none;
-  display:grid;gap:var(--garage-tip-gap,4px);width:max-content;min-width:var(--garage-tip-min-width,140px);max-width:var(--garage-tip-max-width,240px);padding:var(--garage-tip-padding,8px 12px);border-radius:var(--garage-radius,8px);background:var(--_sbp-tip-bg);color:var(--_sbp-tip-text);
-  font-size:12px;line-height:var(--garage-leading-tip,1.35);white-space:nowrap;box-shadow:var(--garage-shadow,0 6px 20px rgba(0,0,0,.18))}
+  display:grid;gap:var(--garage-tip-gap,4px);width:max-content;min-width:var(--garage-tip-min-width,160px);max-width:var(--garage-tip-max-width,240px);padding:var(--garage-tip-padding,8px 12px);border:var(--garage-stroke-hair,1px) solid var(--_sbp-tip-border);border-radius:var(--garage-radius-tip,12px);background:var(--_sbp-tip-bg);color:var(--_sbp-tip-text);
+  font-size:12px;line-height:var(--garage-leading-tip,1.35);white-space:nowrap;box-shadow:var(--garage-shadow,0 8px 24px -8px rgba(0,0,0,.24))}
 .sbp-tip[data-follow]{inset-inline-start:var(--tip-x)!important;inset-block-start:var(--tip-y)!important;inset-inline-end:auto!important;inset-block-end:auto!important;margin:0!important;transform:none!important;transition:none!important}
-.sbp-tip b{font-weight:var(--garage-weight-strong,600)}
-.sbp-tip span{display:flex;justify-content:space-between;gap:var(--garage-value-gap,12px)}
-.sbp-tip em{font-style:normal;opacity:1}
-.sbp-tip small{font-size:12px;opacity:var(--garage-tip-note,.75);white-space:normal}
+.sbp-tip-title{opacity:var(--garage-tip-note,.6)}
+.sbp-tip-row{display:flex;align-items:center;gap:var(--garage-swatch-gap,8px)}
+.sbp-tip-row i{flex:none;width:var(--garage-swatch,8px);height:var(--garage-swatch,8px);border-radius:var(--garage-radius-swatch,2px)}
+.sbp-tip-row em{margin-inline-start:auto;padding-inline-start:var(--garage-value-gap,12px);font-style:normal}
+.sbp-tip small{font-size:12px;opacity:var(--garage-tip-note,.6);white-space:normal}
 .sbp-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 @media (forced-colors:active){
 .sbp{--garage-dim:1!important;--garage-tip-note:1!important}
-.sbp{forced-color-adjust:none;--_sbp-band:Canvas!important;--_sbp-whisker:CanvasText!important;--_sbp-box:Canvas!important;--_sbp-box-stroke:CanvasText!important;--_sbp-median:CanvasText!important;--_sbp-limit:CanvasText!important;--_sbp-dot:CanvasText!important;--_sbp-highlight:Highlight!important;--_sbp-gap:Highlight!important;--_sbp-over:LinkText!important;--_sbp-text:CanvasText!important;--_sbp-text-muted:CanvasText!important;--_sbp-text-strong:CanvasText!important;--_sbp-ring:CanvasText!important;--_sbp-tip-bg:Canvas!important;--_sbp-tip-text:CanvasText!important}
-.sbp-theme{--sbp-band:Canvas!important;--sbp-whisker:CanvasText!important;--sbp-box:Canvas!important;--sbp-box-stroke:CanvasText!important;--sbp-median:CanvasText!important;--sbp-limit:CanvasText!important;--sbp-dot:CanvasText!important;--sbp-highlight:Highlight!important;--sbp-gap:Highlight!important;--sbp-over:LinkText!important;--sbp-text:CanvasText!important;--sbp-text-muted:CanvasText!important;--sbp-text-strong:CanvasText!important;--sbp-ring:CanvasText!important;--sbp-tip-bg:Canvas!important;--sbp-tip-text:CanvasText!important}
-.sbp-tip{outline:var(--garage-stroke-hair,1px) solid CanvasText}
+.sbp{forced-color-adjust:none;--_sbp-band:Canvas!important;--_sbp-whisker:CanvasText!important;--_sbp-box:Canvas!important;--_sbp-box-stroke:CanvasText!important;--_sbp-median:CanvasText!important;--_sbp-limit:CanvasText!important;--_sbp-dot:CanvasText!important;--_sbp-highlight:Highlight!important;--_sbp-gap:Highlight!important;--_sbp-over:LinkText!important;--_sbp-text:CanvasText!important;--_sbp-text-muted:CanvasText!important;--_sbp-text-strong:CanvasText!important;--_sbp-ring:CanvasText!important;--_sbp-tip-bg:Canvas!important;--_sbp-tip-text:CanvasText!important;--_sbp-tip-border:CanvasText!important}
+.sbp-theme{--sbp-band:Canvas!important;--sbp-whisker:CanvasText!important;--sbp-box:Canvas!important;--sbp-box-stroke:CanvasText!important;--sbp-median:CanvasText!important;--sbp-limit:CanvasText!important;--sbp-dot:CanvasText!important;--sbp-highlight:Highlight!important;--sbp-gap:Highlight!important;--sbp-over:LinkText!important;--sbp-text:CanvasText!important;--sbp-text-muted:CanvasText!important;--sbp-text-strong:CanvasText!important;--sbp-ring:CanvasText!important;--sbp-tip-bg:Canvas!important;--sbp-tip-text:CanvasText!important;--sbp-tip-border:CanvasText!important}
 }
 `;

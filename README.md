@@ -7,7 +7,7 @@
 <p align="center">
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-18181b?style=flat-square"></a>
   <img alt="0 dependencies" src="https://img.shields.io/badge/dependencies-0-18181b?style=flat-square">
-  <img alt="1 file per chart" src="https://img.shields.io/badge/1%20file-per%20chart-18181b?style=flat-square">
+  <img alt="1 file per component" src="https://img.shields.io/badge/1%20file-per%20component-18181b?style=flat-square">
   <a href="#install"><img alt="shadcn registry" src="https://img.shields.io/badge/shadcn-registry-18181b?style=flat-square"></a>
   <a href="#components"><img alt="13 components" src="https://img.shields.io/badge/components-13-2563eb?style=flat-square"></a>
 </p>
@@ -33,15 +33,15 @@ the limit it is near, the gap drawn and named.
 Made for everyone building AI products. Designed by
 [Bryan Oh](https://bryangarage.dev).
 
-Each chart is one `.tsx` file, React only, with zero dependencies. Install one
-with the shadcn CLI, or copy the file into your project and edit any line.
+Each component is one `.tsx` file, React only, with zero dependencies. Install
+one with the shadcn CLI, or copy the file into your project and edit any line.
 
 ## Showcase
 
 Recorded from the live previews on [ui.bryangarage.dev](https://ui.bryangarage.dev):
-each chart draws itself, then steps through what its props add.
-Click one for the live chart, a form to try your own numbers, the props and the code.
-Every chart on this page runs on mock data.
+each component plays its entrance, then steps through what its props add.
+Click one for the live preview, a form to try your own numbers, the props and the code.
+Everything on this page runs on mock data.
 
 <table>
 <tr>
@@ -269,9 +269,9 @@ Each chart's page has the full props table, the keyboard map and the theme varia
 
 ## Theming
 
-Every chart reads its design values from shared CSS variables named
+Every component reads its design values from shared CSS variables named
 `--garage-*`, with its own default as the fallback. Set one on `:root` or on any
-parent and every chart follows:
+parent and every component follows:
 
 ```css
 :root {
@@ -282,7 +282,7 @@ parent and every chart follows:
 ```
 
 [`styles/tokens.css`](styles/tokens.css) lists all of them with their defaults.
-Loading it is optional: without it, every chart draws exactly the same.
+Loading it is optional: without it, every component draws exactly the same.
 
 | Group | Tokens |
 | --- | --- |

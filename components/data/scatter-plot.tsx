@@ -716,12 +716,14 @@ export function ScatterPlot({ data, xName = "x", yName = "y", highlight, limit, 
           }}
           aria-hidden="true"
         >
-          <b>{p.name}</b>
-          <span>
+          <span className="scp-tip-title">{p.name}</span>
+          <span className="scp-tip-row">
+            <i style={{ background: colour(cur) }} />
             {xName}
             <em>{f(p.x, "x")}</em>
           </span>
-          <span>
+          <span className="scp-tip-row">
+            <i style={{ background: colour(cur) }} />
             {yName}
             <em>{f(p.y, "y")}</em>
           </span>
@@ -770,7 +772,7 @@ export const SCATTER_PLOT_CSS = `
   --scp-grid:var(--garage-grid,#eceef1);--scp-axis:var(--garage-axis,#c4c8cf);--scp-dot:#6b7280;--scp-dot-opacity:.8;--scp-highlight:var(--garage-accent,#2563eb);--scp-over:var(--garage-over,#dc2626);
   --scp-trend:#4b5563;--scp-limit:var(--garage-text,#374151);--scp-crosshair:#9ca3af;--scp-surface:var(--garage-surface,#ffffff);
   --scp-text:var(--garage-text,#374151);--scp-text-muted:var(--garage-text-muted,#6b7280);--scp-text-strong:var(--garage-text-strong,#111827);
-  --scp-tip-bg:var(--garage-tip-bg,#111827);--scp-tip-text:var(--garage-tip-text,#f9fafb);
+  --scp-tip-bg:var(--garage-tip-bg,#ffffff);--scp-tip-text:var(--garage-tip-text,#111827);--scp-tip-border:var(--garage-tip-border,rgba(17,24,39,.1));
 }
 .scp{
   position:relative;font-size:12px;font-weight:var(--garage-weight,400);line-height:16px;outline:var(--garage-ring,2px) solid transparent;outline-offset:var(--garage-ring-offset,2px);
@@ -793,27 +795,27 @@ export const SCATTER_PLOT_CSS = `
 @keyframes scp-fade{from{opacity:0}}
 @media (prefers-reduced-motion:reduce){.scp-play .scp-mark,.scp-play .scp-late{animation:none}}
 .scp-tip{position:absolute;z-index:2;pointer-events:none;
-  display:grid;gap:var(--garage-tip-gap,4px);width:max-content;min-width:var(--garage-tip-min-width,140px);max-width:var(--garage-tip-max-width,240px);padding:var(--garage-tip-padding,8px 12px);border-radius:var(--garage-radius,8px);background:var(--scp-tip-bg);color:var(--scp-tip-text);
-  font-size:12px;line-height:var(--garage-leading-tip,1.35);white-space:nowrap;box-shadow:var(--garage-shadow,0 6px 20px rgba(0,0,0,.18))}
+  display:grid;gap:var(--garage-tip-gap,4px);width:max-content;min-width:var(--garage-tip-min-width,160px);max-width:var(--garage-tip-max-width,240px);padding:var(--garage-tip-padding,8px 12px);border:var(--garage-stroke-hair,1px) solid var(--scp-tip-border);border-radius:var(--garage-radius-tip,12px);background:var(--scp-tip-bg);color:var(--scp-tip-text);
+  font-size:12px;line-height:var(--garage-leading-tip,1.35);white-space:nowrap;box-shadow:var(--garage-shadow,0 8px 24px -8px rgba(0,0,0,.24))}
 .scp-tip[data-follow]{inset-inline-start:var(--tip-x)!important;inset-block-start:var(--tip-y)!important;inset-inline-end:auto!important;inset-block-end:auto!important;margin:0!important;transform:none!important;transition:none!important}
-.scp-tip b{font-weight:var(--garage-weight-strong,600)}
-.scp-tip span{display:flex;align-items:center;gap:var(--garage-swatch-gap,8px)}
-.scp-tip em{margin-left:auto;padding-left:var(--garage-value-gap,12px);font-style:normal;font-weight:var(--garage-weight-strong,600)}
-.scp-tip small{font-size:12px;opacity:var(--garage-tip-note,.75);white-space:normal}
+.scp-tip-title{opacity:var(--garage-tip-note,.6)}
+.scp-tip-row{display:flex;align-items:center;gap:var(--garage-swatch-gap,8px)}
+.scp-tip-row i{flex:none;width:var(--garage-swatch,8px);height:var(--garage-swatch,8px);border-radius:var(--garage-radius-swatch,2px)}
+.scp-tip-row em{margin-inline-start:auto;padding-inline-start:var(--garage-value-gap,12px);font-style:normal}
+.scp-tip small{font-size:12px;opacity:var(--garage-tip-note,.6);white-space:normal}
 .scp-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-.scp .scp-pill rect{fill:var(--scp-tip-bg)}
-.scp .scp-pill text{fill:var(--scp-tip-text);font-weight:var(--garage-weight-strong,600)}
+.scp .scp-pill rect{fill:var(--scp-text-strong)}
+.scp .scp-pill text{fill:var(--scp-surface);font-weight:var(--garage-weight-strong,600)}
 :where(.scp-dark .scp,.scp.scp-dark,.scp-dark .scp-theme,.scp-theme.scp-dark,.dark .scp,.dark .scp-theme){
   --scp-grid:var(--garage-grid-dark,#26282c);--scp-axis:var(--garage-axis-dark,#4b5058);--scp-dot:#9ca3af;--scp-dot-opacity:.7;--scp-highlight:var(--garage-accent-dark,#4f8ff7);--scp-over:var(--garage-over-dark,#ef4444);
   --scp-trend:#c4c8cf;--scp-limit:var(--garage-text-dark,#d1d5db);--scp-crosshair:#6b7280;--scp-surface:var(--garage-surface-dark,#1a1b1e);
   --scp-text:var(--garage-text-dark,#d1d5db);--scp-text-muted:var(--garage-text-muted-dark,#9ca3af);--scp-text-strong:var(--garage-text-strong-dark,#f9fafb);
-  --scp-tip-bg:var(--garage-tip-bg-dark,#f9fafb);--scp-tip-text:var(--garage-tip-text-dark,#111827);
+  --scp-tip-bg:var(--garage-tip-bg-dark,#232428);--scp-tip-text:var(--garage-tip-text-dark,#f3f4f6);--scp-tip-border:var(--garage-tip-border-dark,rgba(255,255,255,.08));
 }
 @media (forced-colors:active){
 .scp{--garage-tip-note:1!important}
-.scp,.scp-theme{--scp-grid:GrayText!important;--scp-axis:CanvasText!important;--scp-dot:CanvasText!important;--scp-highlight:Highlight!important;--scp-over:LinkText!important;--scp-trend:CanvasText!important;--scp-limit:CanvasText!important;--scp-crosshair:CanvasText!important;--scp-surface:Canvas!important;--scp-text:CanvasText!important;--scp-text-muted:CanvasText!important;--scp-text-strong:CanvasText!important;--scp-tip-bg:Canvas!important;--scp-tip-text:CanvasText!important}
+.scp,.scp-theme{--scp-grid:GrayText!important;--scp-axis:CanvasText!important;--scp-dot:CanvasText!important;--scp-highlight:Highlight!important;--scp-over:LinkText!important;--scp-trend:CanvasText!important;--scp-limit:CanvasText!important;--scp-crosshair:CanvasText!important;--scp-surface:Canvas!important;--scp-text:CanvasText!important;--scp-text-muted:CanvasText!important;--scp-text-strong:CanvasText!important;--scp-tip-bg:Canvas!important;--scp-tip-text:CanvasText!important;--scp-tip-border:CanvasText!important}
 .scp{forced-color-adjust:none}
-.scp-tip{outline:var(--garage-stroke-hair,1px) solid CanvasText}
 .scp .scp-pill rect{stroke:CanvasText}
 }
 `;

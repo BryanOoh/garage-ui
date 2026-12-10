@@ -1,5 +1,5 @@
 "use client";
-// Line chart · MIT License · (c) 2026 Bryan Oh · https://ui.bryangarage.dev/components/line-chart
+// Line chart · MIT License with Commons Clause · (c) 2026 Bryan Oh · https://ui.bryangarage.dev/components/line-chart
 
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 

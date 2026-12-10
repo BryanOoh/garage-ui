@@ -1,5 +1,5 @@
 "use client";
-// Stacked bar chart · MIT License · (c) 2026 Bryan Oh · https://ui.bryangarage.dev/components/stacked-bar-chart
+// Stacked bar chart · MIT License with Commons Clause · (c) 2026 Bryan Oh · https://ui.bryangarage.dev/components/stacked-bar-chart
 
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
 

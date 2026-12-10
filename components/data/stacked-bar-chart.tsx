@@ -110,8 +110,8 @@ export type CellPaint = {
   base: string; floor: string; violetFloor: string;
   /** Opacity of the dim track in a lit glow mark, and of the bloom behind its lit cells. */
   track: string; bloom: string;
-  /** Dither's ramps: `rampLow` to the accent (`lit`) to `rampHigh`, and past a limit `over` to `warm`. */
-  rampLow: string; rampHigh: string; warm: string;
+  /** Dither's ramps: `rampLow` to the accent (`lit`) to `rampHigh`, and past a limit `over` to `warm` to `overHigh`. Glow's red runs `overDeep` to `over` to `overHigh`. */
+  rampLow: string; rampHigh: string; warm: string; overDeep: string; overHigh: string;
   /** The entrance's run in dither and in glow, its bright head, and both past a limit. */
   run: string; runHot: string; glowRun: string; glowHot: string; overRun: string; overHot: string;
 };
@@ -152,20 +152,21 @@ export function Cells({ look, role, cells, size, at, paint, id, blur }: {
     // gray steps its opacity finely; a lit cell's colour moves in tenths along the ramp; dither's ramp moves in eighths
     const k = !glow ? 1 : cell.lit ? Math.round(cell.k * 10) / 10 : Math.round(cell.k * 20) / 20;
     const n = Math.round(cell.n * 10) / 10;
-    const g = !glow && role !== "rest" ? Math.round(cell.g * 8) / 8 : 0;
+    const g = role !== "rest" && (!glow || role === "over") ? Math.round(cell.g * 8) / 8 : 0;
     const key = `${k} ${n} ${g} ${cell.spark} ${cell.lit}`;
     const group = groups.get(key) ?? { k, n, g, spark: cell.spark, lit: cell.lit, cells: [] };
     group.cells.push(cell);
     groups.set(key, group);
   }
   const fill = (g: G) => {
-    if (!glow) return role === "rest" ? paint.rest : role === "over" ? mix(paint.over, paint.warm, g.g) : g.g < 0.5 ? mix(paint.rampLow, paint.lit, g.g * 2) : mix(paint.lit, paint.rampHigh, g.g * 2 - 1);
+    if (!glow) return role === "rest" ? paint.rest : role === "over" ? (g.g < 0.5 ? mix(paint.over, paint.warm, g.g * 2) : mix(paint.warm, paint.overHigh, g.g * 2 - 1)) : g.g < 0.5 ? mix(paint.rampLow, paint.lit, g.g * 2) : mix(paint.lit, paint.rampHigh, g.g * 2 - 1);
     if (role === "rest") return paint.rest;
     if (!g.lit) return paint.low;
-    if (role === "over") return g.spark ? paint.flare : paint.over;
+    if (role === "over" && g.spark) return paint.flare;
     if (g.spark) return g.spark === 2 ? paint.hot : g.spark === 3 ? paint.violet : paint.spark;
-    // deep blue to blue by the middle, then most of the way to cyan only near the value
-    return g.k < 0.55 ? mix(paint.low, paint.mid, g.k / 0.55) : mix(paint.mid, paint.high, g.k < 0.8 ? ((g.k - 0.55) / 0.25) * 0.4 : 0.4 + ((g.k - 0.8) / 0.2) * 0.6);
+    // deep to the mark's colour by the middle, then most of the way to its light end only near the value; red runs by its place past the limit
+    const [lo, md, hi, t] = role === "over" ? [paint.overDeep, paint.over, paint.overHigh, g.g] : [paint.low, paint.mid, paint.high, g.k];
+    return t < 0.55 ? mix(lo, md, t / 0.55) : mix(md, hi, t < 0.8 ? ((t - 0.55) / 0.25) * 0.4 : 0.4 + ((t - 0.8) / 0.2) * 0.6);
   };
   const opacity = (g: G) => {
     if (!glow) return undefined;
@@ -209,7 +210,7 @@ const PAINT: CellPaint = {
   lit: "var(--sbc-part-1)", rest: "var(--sbc-part-2)", over: "var(--sbc-part-1)", low: "var(--sbc-glow-low)", mid: "var(--sbc-glow-mid)",
   high: "var(--sbc-glow-high)", spark: "var(--sbc-glow-high)", hot: "var(--sbc-glow-hot)", violet: "var(--sbc-glow-mid)", flare: "var(--sbc-glow-high)",
   base: "var(--sbc-glow-base)", floor: "var(--sbc-glow-floor)", violetFloor: "var(--sbc-glow-violet-floor)", track: "var(--sbc-glow-track)", bloom: "var(--sbc-bloom)",
-  rampLow: "var(--sbc-ramp-low)", rampHigh: "var(--sbc-ramp-high)", warm: "var(--sbc-ramp-high)",
+  rampLow: "var(--sbc-ramp-low)", rampHigh: "var(--sbc-ramp-high)", warm: "var(--sbc-ramp-high)", overDeep: "var(--sbc-ramp-high)", overHigh: "var(--sbc-ramp-high)",
   run: "var(--sbc-part-1)", runHot: "var(--sbc-part-1)", glowRun: "var(--sbc-glow-high)", glowHot: "var(--sbc-glow-high)", overRun: "var(--sbc-part-1)", overHot: "var(--sbc-part-1)",
 };
 /** The second and third part run their own ramp the same way: deep, their colour, high; their sparks are their own high and low. */

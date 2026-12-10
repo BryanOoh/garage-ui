@@ -1,5 +1,5 @@
 "use client";
-// Prompt input · MIT License · (c) 2026 Bryan Oh · https://ui.bryangarage.dev/components/prompt-input
+// Prompt input · MIT License with Commons Clause · (c) 2026 Bryan Oh · https://ui.bryangarage.dev/components/prompt-input
 
 import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type FocusEvent, type KeyboardEvent, type ReactNode } from "react";
 
@@ -245,7 +245,7 @@ function TrackFill({ wide, id, run }: { wide: number; id: string; run: number })
           <g id={`${id}l`}>
             {draw(all.filter((g) => g.lit))}
             {twinkles.map((c, i) => (
-              <path key={i} className="pi-twinkle" d={cellsPath([c], size)} style={{ opacity: "var(--pi-e)", animationDelay: `${-((noise(c.x, c.y, 4) * 1.1).toFixed(2))}s` }} />
+              <path key={i} className="pi-twinkle" d={cellsPath([c], size)} style={{ animationDelay: `${-((noise(c.x, c.y, 4) * 1.1).toFixed(2))}s` }} />
             ))}
           </g>
         </svg>
@@ -513,6 +513,11 @@ export function popoverLeft(field: { left: number; width: number }, button: { le
   return Math.max(0, Math.min(want, field.width - width));
 }
 
+/** Whether focus left a popover: it moved to something outside it. Focus moving to nothing (Safari, pressing a slider or a button inside) is not leaving. */
+export function focusLeft(next: Node | null, box: Node | null): boolean {
+  return !!next && !box?.contains(next);
+}
+
 /** A button and the panel it opens just above it: the panel lines up with the button's start (`end` lines it up with its end) and stays inside the field. */
 function usePopover<T extends HTMLElement>(end = false) {
   const [open, setOpen] = useState(false);
@@ -545,7 +550,9 @@ function usePopover<T extends HTMLElement>(end = false) {
     document.addEventListener("pointerdown", away);
     return () => document.removeEventListener("pointerdown", away);
   }, [open]);
-  const onBlur = (e: FocusEvent) => !wrap.current?.contains(e.relatedTarget as Node) && setOpen(false);
+  // focus moving to something outside closes it; focus moving to nothing does not: Safari drops focus
+  // when a slider or a button inside is pressed, and a press outside is already caught above
+  const onBlur = (e: FocusEvent) => focusLeft(e.relatedTarget as Node | null, wrap.current) && setOpen(false);
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key !== "Escape" || !open) return;
     e.preventDefault();
@@ -775,7 +782,8 @@ function Depth({ levels, at, pick, word, id }: { levels: readonly PromptLevel[];
             </span>
           ))}
         </div>
-        <div ref={slide} className="pi-slide" style={{ "--pi-at": stopAt(n > 1 ? at / (n - 1) : 1), "--pi-e": n > 1 ? at / (n - 1) : 1 } as CSSProperties}>
+        {/* only the deepest level twinkles: the sparkle marks the most the answer can do */}
+        <div ref={slide} className={at === n - 1 ? "pi-slide pi-max" : "pi-slide"} style={{ "--pi-at": stopAt(n > 1 ? at / (n - 1) : 1), "--pi-e": n > 1 ? at / (n - 1) : 1 } as CSSProperties}>
           {/* the fill: cells over the whole track, shown from the start up to the thumb */}
           <TrackFill wide={wide} id={`${id}-fill`} run={ups} />
           {/* a tick the fill has reached is hidden: the cells mark it */}
@@ -899,7 +907,8 @@ export const PROMPT_INPUT_CSS = `
 @keyframes pi-run{from,to{opacity:0}30%{opacity:1}}
 .pi-fill svg{display:block;filter:brightness(calc(var(--pi-e-dim) + (1 - var(--pi-e-dim)) * var(--pi-e))) saturate(calc(var(--pi-e-grey) + (1 - var(--pi-e-grey)) * var(--pi-e)))}
 .pi-fill:dir(rtl) svg{transform:scaleX(-1)}
-.pi-twinkle{fill:var(--pi-twinkle);animation:pi-twinkle var(--garage-duration-pulse,1.1s) ease-in-out infinite}
+.pi-twinkle{fill:var(--pi-glow-mid)}
+.pi-max .pi-twinkle{fill:var(--pi-twinkle);animation:pi-twinkle var(--garage-duration-pulse,1.1s) ease-in-out infinite}
 @keyframes pi-twinkle{0%,100%{fill-opacity:.1}50%{fill-opacity:1}}
 .pi-thumb{position:absolute;top:var(--garage-ring-offset,2px);inset-inline-start:var(--pi-at);box-sizing:border-box;width:24px;height:24px;border:var(--garage-stroke-hair,1px) solid var(--pi-text-muted);border-radius:50%;background:var(--pi-knob);transform:translateX(-50%);pointer-events:none}
 .pi-thumb:dir(rtl){transform:translateX(50%)}
@@ -921,7 +930,7 @@ export const PROMPT_INPUT_CSS = `
   .pi-reason[aria-pressed=true] .pi-sweep{animation:none;background:none;color:var(--pi-text-strong)}
   .pi-reason .pi-draw path{animation:none}
   .pi-slide{transition:none}
-  .pi-twinkle{animation:none}
+  .pi-max .pi-twinkle{animation:none}
   .pi-run{display:none}
 }
 :where(.pi-dark .pi,.pi.pi-dark,.pi-dark .pi-theme,.pi-theme.pi-dark,.dark .pi,.dark .pi-theme){

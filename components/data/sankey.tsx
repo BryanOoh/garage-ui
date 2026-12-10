@@ -1,5 +1,5 @@
 "use client";
-// Sankey · MIT License · (c) 2026 Bryan Oh · https://ui.bryangarage.dev/components/sankey
+// Sankey · MIT License with Commons Clause · (c) 2026 Bryan Oh · https://ui.bryangarage.dev/components/sankey
 
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 
@@ -209,9 +209,10 @@ const LOOK = { size: 2, step: 3, thick: 1.3, per: 45, least: 0.6, most: 1.1, fro
 /**
  * Glow's numbers: 4px cells on a 5px grid with a rounded corner. A cell of a flow asked about
  * is lit when its noise is under `lit` plus `rise` times how far along the flows it is, so more
- * of them are lit toward the end; the lit cells bloom by `blur` px.
+ * of them are lit toward the end; the lit cells bloom by `blur` px, and in dark a hot cell has a
+ * small bloom of its own, `hotBlur` px (in light the hot cell is dark, and a dark bloom is a smudge).
  */
-const GLOW = { size: 4, step: 5, corner: 0.8, lit: 0.45, rise: 0.5, blur: 3 };
+const GLOW = { size: 4, step: 5, corner: 0.8, lit: 0.45, rise: 0.5, blur: 3, hotBlur: 2 };
 /** A cell's noise, from its place on the grid only, so the same chart draws the same cells. */
 const noise = (i: number, j: number) => {
   const v = Math.sin(i * 127.1 + j * 311.7) * 43758.5453;
@@ -219,12 +220,14 @@ const noise = (i: number, j: number) => {
 };
 /**
  * Glow's lit cells for the flows asked about, across x from `x0` to `x1` and y from `y0` to `y1`,
- * split by colour as on the bar chart: now and then a lit cell is hot (about 1 in 40, anywhere),
- * pink (about 1 in 10 in the first two thirds) or violet (about 1 in 5 near the start, fewer than
- * the bar chart's, so a short path stays blue; thinning out by four fifths of the way). The rest,
- * and the end, take the path's blues.
+ * split by colour: now and then a lit cell is hot (1 in 300 at the start, rising to 1 in 20 at
+ * the end, so the eye goes to the end), pink (about 1 in 10 in the first two thirds, as on the
+ * bar chart) or violet (about 1 in 5 near the start, fewer than the bar chart's, so a short path
+ * stays blue; thinning out by four fifths of the way). The rest take the path's blues, and so
+ * does every cell under or just round a box in `avoid` (the label chips), so no spark competes
+ * with the words.
  */
-export function glowCells(x0: number, x1: number, y0: number, y1: number): { lit: string; spark: string; violet: string; hot: string } {
+export function glowCells(x0: number, x1: number, y0: number, y1: number, avoid: Box[] = []): { lit: string; spark: string; violet: string; hot: string } {
   const { size, step, corner, lit, rise } = GLOW;
   const out = { lit: "", spark: "", violet: "", hot: "" };
   for (let i = Math.floor(x0 / step); i * step < x1; i++) {
@@ -232,7 +235,9 @@ export function glowCells(x0: number, x1: number, y0: number, y1: number): { lit
     for (let j = Math.floor(y0 / step); j * step < y1; j++) {
       if (noise(i, j) >= lit + rise * k) continue;
       const s = noise(i + 17, j + 29);
-      const kind = s > 0.975 ? "hot" : k >= 0.8 ? "lit" : s > 0.9 && k < 0.65 ? "spark" : s > 0.9 - 0.2 * Math.min(1, Math.max(0, (0.8 - k) / 0.45)) ? "violet" : "lit";
+      const x = i * step, y = j * step;
+      const calm = avoid.some((b) => x + size > b.x - size && x < b.x + b.w + size && y + size > b.y - size && y < b.y + b.h + size);
+      const kind = calm ? "lit" : s > 0.997 - 0.05 * k * k * k ? "hot" : k >= 0.8 ? "lit" : s > 0.9 && k < 0.65 ? "spark" : s > 0.9 - 0.2 * Math.min(1, Math.max(0, (0.8 - k) / 0.45)) ? "violet" : "lit";
       out[kind] += `M${i * step + corner} ${j * step}h${size - 2 * corner}a${corner} ${corner} 0 0 1 ${corner} ${corner}v${size - 2 * corner}a${corner} ${corner} 0 0 1 -${corner} ${corner}h-${size - 2 * corner}a${corner} ${corner} 0 0 1 -${corner} -${corner}v-${size - 2 * corner}a${corner} ${corner} 0 0 1 ${corner} -${corner}z`;
     }
   }
@@ -383,6 +388,8 @@ export function layout(opts: { flows: readonly Flow[]; width: number; height: nu
 }
 
 type Box = { x: number; y: number; w: number; h: number };
+/** The chip of surface behind a node's label. */
+const chipBox = (n: LaidNode): Box => ({ x: n.lx - CHIP, y: n.ly, w: n.lw + 2 * CHIP, h: n.lines.length * LINE });
 const hits = (a: Box, b: Box) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 const cubic = (a: number, b: number, c: number, d: number, t: number) => (1 - t) ** 3 * a + 3 * (1 - t) ** 2 * t * b + 3 * (1 - t) * t * t * c + t ** 3 * d;
 const TIP_GAP = 12;
@@ -415,10 +422,9 @@ export function bandBoxes(l: LaidLink): Box[] {
 export function placeTip(lay: { nodes: LaidNode[]; links: LaidLink[]; height: number }, i: number, size: { w: number; h: number }, width: number, gap = TIP_GAP): { x: number; y: number } {
   const l = lay.links[i];
   const band = bandBoxes(l);
-  const chip = (n: LaidNode): Box => ({ x: n.lx - CHIP, y: n.ly, w: n.lw + 2 * CHIP, h: n.lines.length * LINE });
   const own = lay.nodes.filter((n) => n.name === l.from || n.name === l.to);
-  const hard = [...band, ...own.map(chip), ...own.map((n) => ({ x: n.x, y: n.y, w: NODE_W, h: n.h }))];
-  const soft = lay.nodes.filter((n) => !own.includes(n)).map(chip);
+  const hard = [...band, ...own.map(chipBox), ...own.map((n) => ({ x: n.x, y: n.y, w: NODE_W, h: n.h }))];
+  const soft = lay.nodes.filter((n) => !own.includes(n)).map(chipBox);
   const clampX = (x: number) => Math.min(Math.max(x, 0), Math.max(0, width - size.w));
   const cover = (p: { x: number; y: number }, boxes: Box[]) => boxes.filter((b) => hits({ ...p, ...size }, b)).length;
   const inside = (p: { x: number; y: number }) => p.x >= 0 && p.y >= 0 && p.x + size.w <= width + 0.5 && p.y + size.h <= lay.height + 0.5;
@@ -698,7 +704,7 @@ export function Sankey({ data = NONE, highlight, path, format, labels, height = 
                 <mask id={`${gid}em`} maskUnits="userSpaceOnUse" x={0} y={0} width={w} height={lay.height}><rect width={w} height={lay.height} fill={`url(#${gid}e)`} /></mask>
                 {([["lm", hlSpan, hl], ["wm", waySpan, onWayOut]] as const).map(([k, span, ls]) => {
                   if (!span || !ls.length) return null;
-                  const g = glowCells(span[0], span[1], Math.min(...ls.map((l) => Math.min(l.sy, l.ty))), Math.max(...ls.map((l) => Math.max(l.sy, l.ty) + l.h)));
+                  const g = glowCells(span[0], span[1], Math.min(...ls.map((l) => Math.min(l.sy, l.ty))), Math.max(...ls.map((l) => Math.max(l.sy, l.ty) + l.h)), lay.nodes.map(chipBox));
                   // one mask for the blue cells, one for each spark colour
                   return ([["", g.lit], ["s", g.spark], ["v", g.violet], ["x", g.hot]] as const).map(([c, d]) => (
                     <mask key={k + c} id={`${gid}${k}${c}`} maskUnits="userSpaceOnUse" x={0} y={0} width={w} height={lay.height}>
@@ -707,6 +713,7 @@ export function Sankey({ data = NONE, highlight, path, format, labels, height = 
                   ));
                 })}
                 <filter id={`${gid}bl`} x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation={GLOW.blur} /></filter>
+                <filter id={`${gid}hb`} x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation={GLOW.hotBlur} /></filter>
               </>
             ) : dither ? (
               <>
@@ -750,15 +757,17 @@ export function Sankey({ data = NONE, highlight, path, format, labels, height = 
                 if (glow && (isHl(l) || lit(l))) {
                   const m = `${gid}${lit(l) ? "wm" : "lm"}`;
                   const cells = `url(#${m})`;
-                  // the odd lit cell sparks pink, violet or hot, as on the bar chart
-                  const sparks = ([["s", "spark"], ["v", "violet"], ["x", "hot"]] as const).map(([c, v]) => (
-                    <path key={c} className="snk-spark" d={l.d} style={{ fill: `var(--snk-glow-${v})` }} mask={`url(#${m}${c})`} />
+                  // the odd lit cell sparks pink, violet or hot; a hot cell is tinted toward the band's cyan and, in dark, blooms a little, so it reads as light, not a stuck pixel
+                  const tint = { s: "var(--snk-glow-spark)", v: "var(--snk-glow-violet)", x: "color-mix(in oklab,var(--snk-glow-hot) 80%,var(--snk-band-glow))" };
+                  const sparks = (["s", "v", "x"] as const).map((c) => (
+                    <path key={c} className="snk-spark" d={l.d} style={{ fill: tint[c] }} mask={`url(#${m}${c})`} />
                   ));
                   return (
                     <>
                       <path className="snk-band snk-track" d={l.d} style={{ ...fill, opacity: "var(--snk-track)" }} mask={`url(#${gid}em)`} />
-                      <g filter={`url(#${gid}bl)`} className="snk-bloom" style={{ opacity: "var(--snk-bloom)" }}><path className="snk-band" d={l.d} style={fill} mask={cells} />{sparks}</g>
+                      <g filter={`url(#${gid}bl)`} className="snk-bloom" style={{ opacity: "var(--snk-bloom)" }}><path className="snk-band" d={l.d} style={fill} mask={cells} />{sparks.slice(0, 2)}</g>
                       <path className="snk-band" d={l.d} style={fill} mask={cells} />
+                      <g filter={`url(#${gid}hb)`} className="snk-bloom snk-spark" style={{ opacity: "var(--snk-hot-bloom)" }}>{sparks[2]}</g>
                       {sparks}
                     </>
                   );
@@ -842,7 +851,7 @@ export function Sankey({ data = NONE, highlight, path, format, labels, height = 
 export const SANKEY_CSS = `
 :where(.snk,.snk-theme){
   --snk-band:#aeb3ba;--snk-highlight:color-mix(in srgb,var(--garage-accent,#2563eb) 75%,#fff);--snk-node:#4b5563;--snk-node-highlight:var(--garage-accent,#2563eb);--snk-surface:var(--garage-surface,#ffffff);
-  --snk-path-start:#1b3478;--snk-path:#2563eb;--snk-path-end:#699bff;--snk-band-lit:#ffffff;--snk-band-dither:#172554;--snk-band-glow:#0e9fbf;--snk-glow-spark:var(--garage-glow-spark,#e11d74);--snk-glow-violet:var(--garage-glow-violet,#7c3aed);--snk-glow-hot:var(--garage-glow-hot,#1e1b4b);--snk-track:.2;--snk-bloom:.5;
+  --snk-path-start:#1b3478;--snk-path:#2563eb;--snk-path-end:#699bff;--snk-band-lit:#ffffff;--snk-band-dither:#172554;--snk-band-glow:#0e9fbf;--snk-glow-spark:var(--garage-glow-spark,#e11d74);--snk-glow-violet:var(--garage-glow-violet,#7c3aed);--snk-glow-hot:var(--garage-glow-hot,#1e1b4b);--snk-track:.2;--snk-bloom:.5;--snk-hot-bloom:0;
   --snk-text:var(--garage-text,#374151);--snk-text-muted:var(--garage-text-muted,#6b7280);--snk-text-strong:var(--garage-text-strong,#111827);--snk-tip-bg:var(--garage-tip-bg,#ffffff);--snk-tip-text:var(--garage-tip-text,#111827);--snk-tip-border:var(--garage-tip-border,rgba(17,24,39,.1));
 }
 .snk{position:relative;font-size:12px;font-weight:var(--garage-weight,400);line-height:16px;color:var(--snk-text);outline:var(--garage-ring,2px) solid transparent;outline-offset:var(--garage-ring-offset,2px);-webkit-tap-highlight-color:transparent}
@@ -897,7 +906,7 @@ export const SANKEY_CSS = `
 .snk-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 :where(.snk-dark .snk,.snk.snk-dark,.snk-dark .snk-theme,.snk-theme.snk-dark,.dark .snk,.dark .snk-theme){
   --snk-band:#5b616c;--snk-highlight:var(--garage-accent-dark,#4f8ff7);--snk-node:#979da7;--snk-node-highlight:var(--garage-accent-dark,#4f8ff7);--snk-surface:var(--garage-surface-dark,#1a1b1e);
-  --snk-path-start:#2448b0;--snk-path:#4f8ff7;--snk-path-end:#c4dafd;--snk-band-lit:#e6fbff;--snk-band-dither:#e6fbff;--snk-band-glow:#d6f7ff;--snk-glow-spark:var(--garage-glow-spark-dark,#f08bd0);--snk-glow-violet:var(--garage-glow-violet-dark,#8b7cf6);--snk-glow-hot:var(--garage-glow-hot-dark,#eaf6ff);--snk-track:.26;--snk-bloom:.85;
+  --snk-path-start:#2448b0;--snk-path:#4f8ff7;--snk-path-end:#c4dafd;--snk-band-lit:#e6fbff;--snk-band-dither:#e6fbff;--snk-band-glow:#d6f7ff;--snk-glow-spark:var(--garage-glow-spark-dark,#f08bd0);--snk-glow-violet:var(--garage-glow-violet-dark,#8b7cf6);--snk-glow-hot:var(--garage-glow-hot-dark,#eaf6ff);--snk-track:.26;--snk-bloom:.85;--snk-hot-bloom:1;
   --snk-text:var(--garage-text-dark,#d1d5db);--snk-text-muted:var(--garage-text-muted-dark,#9ca3af);--snk-text-strong:var(--garage-text-strong-dark,#f9fafb);--snk-tip-bg:var(--garage-tip-bg-dark,#232428);--snk-tip-text:var(--garage-tip-text-dark,#f3f4f6);--snk-tip-border:var(--garage-tip-border-dark,rgba(255,255,255,.08));
 }
 @media (forced-colors:active){

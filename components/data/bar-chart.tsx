@@ -1,5 +1,5 @@
 "use client";
-// Bar chart · MIT License · (c) 2026 Bryan Oh · https://ui.bryangarage.dev/components/bar-chart
+// Bar chart · MIT License with Commons Clause · (c) 2026 Bryan Oh · https://ui.bryangarage.dev/components/bar-chart
 
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 
@@ -959,10 +959,14 @@ export const BAR_CHART_CSS = `
 .bch-limit span{position:absolute;top:0;transform:translateX(calc(var(--bch-x) * -50%))}
 .bch-limit .bch-at-start{transform:translateX(calc(var(--bch-x) * -1px))}
 .bch-limit .bch-at-end{transform:translateX(calc(var(--bch-x) * (1px - 100%)))}
-.bch-limit .bch-move{--bch-pill-pad:8px;display:inline-flex;align-items:center;gap:var(--garage-tip-gap,4px);cursor:ew-resize;touch-action:none;user-select:none;color:var(--bch-text);border-radius:var(--garage-radius,8px);outline:none;transition:background-color var(--garage-duration-state,.15s) ease,color var(--garage-duration-state,.15s) ease}
+.bch-limit .bch-move{display:inline-flex;align-items:center;gap:var(--garage-tip-gap,4px);cursor:ew-resize;touch-action:none;user-select:none;color:var(--bch-text);border-radius:var(--garage-radius,8px);outline:none;transition:background-color var(--garage-duration-state,.15s) ease,color var(--garage-duration-state,.15s) ease}
 .bch-grip{width:12px;height:12px;flex:none;fill:none;stroke:currentColor;stroke-width:var(--garage-stroke-line,1.5px);stroke-linecap:round;stroke-linejoin:round}
 .bch-limit .bch-move:not(.bch-pill,:focus-visible):hover,.bch:has(.bch-grab:hover) .bch-move:not(.bch-pill,:focus-visible){color:var(--bch-text-strong)}
-.bch-limit .bch-pill,.bch-limit .bch-move:focus-visible{padding-inline:var(--bch-pill-pad);background:var(--bch-text-strong);color:var(--bch-surface)}
+.bch{--bch-pill-pad:8px;--bch-pill-block:4px}
+.bch:has(.bch-move){padding-top:var(--bch-pill-block)}
+.bch-limit .bch-pill,.bch-limit .bch-move:focus-visible{padding:var(--bch-pill-block) var(--bch-pill-pad);margin:calc(0px - var(--bch-pill-block)) calc(0px - var(--bch-pill-pad));border-radius:12px;background:var(--bch-text-strong);color:var(--bch-surface)}
+.bch-limit .bch-at-start.bch-pill,.bch-limit .bch-at-start:focus-visible{margin-inline-start:0}
+.bch-limit .bch-at-end.bch-pill,.bch-limit .bch-at-end:focus-visible{margin-inline-end:0}
 .bch-limit .bch-move:focus-visible{box-shadow:0 0 0 var(--garage-ring-offset,2px) var(--bch-surface),0 0 0 calc(var(--garage-ring-offset,2px) + var(--garage-ring,2px)) var(--bch-highlight)}
 .bch-grab{--bch-grab:12px;--bch-grab-back:-6px;cursor:ew-resize;touch-action:none}
 .bch-grab::before{content:"";position:absolute;top:0;bottom:0;width:var(--bch-grab);margin-inline-start:var(--bch-grab-back)}

@@ -1,5 +1,5 @@
 "use client";
-// Message · MIT License · (c) 2026 Bryan Oh · https://ui.bryangarage.dev/components/message
+// Message · MIT License with Commons Clause · (c) 2026 Bryan Oh · https://ui.bryangarage.dev/components/message
 
 import { createContext, Fragment, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 

@@ -1,5 +1,5 @@
 "use client";
-// Thinking state · MIT License · (c) 2026 Bryan Oh · https://ui.bryangarage.dev/components/thinking-state
+// Thinking state · MIT License with Commons Clause · (c) 2026 Bryan Oh · https://ui.bryangarage.dev/components/thinking-state
 
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 

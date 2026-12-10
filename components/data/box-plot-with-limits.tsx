@@ -1,5 +1,5 @@
 "use client";
-// Box plot with limits · MIT License · (c) 2026 Bryan Oh · https://ui.bryangarage.dev/components/box-plot-with-limits
+// Box plot with limits · MIT License with Commons Clause · (c) 2026 Bryan Oh · https://ui.bryangarage.dev/components/box-plot-with-limits
 
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 

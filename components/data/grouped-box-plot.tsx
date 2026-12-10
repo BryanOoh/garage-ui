@@ -1,5 +1,5 @@
 "use client";
-// Grouped box plot · MIT License · (c) 2026 Bryan Oh · https://ui.bryangarage.dev/components/grouped-box-plot
+// Grouped box plot · MIT License with Commons Clause · (c) 2026 Bryan Oh · https://ui.bryangarage.dev/components/grouped-box-plot
 
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 

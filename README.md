@@ -28,7 +28,10 @@
 
 **React charts built for your AI agents.** When a tool returns numbers, the answer shows a
 chart that says what the numbers mean: the value you asked about in the accent,
-the limit it is near, the gap drawn and named.
+the limit it is near, the gap drawn and named. Around the charts sit the parts
+of the conversation itself: a prompt input, messages, feedback, attachments and
+suggestions, and for agents, the step they are on, an eval scorecard and what a
+run cost.
 
 Made for everyone building AI products. Designed by
 [Bryan Oh](https://bryangarage.dev).
@@ -219,22 +222,23 @@ Everything on this page runs on mock data.
 </tr>
 </table>
 
-## What every chart does
+## What every component does
 
 - **One file, zero dependencies.** No chart library, no Tailwind requirement, no
-  animation library. Each chart is the one file you see in [`components/`](components).
+  animation library. Each component is the one file you see in [`components/`](components).
 - **Mono by default.** One gray for everything, one accent for what the reader
   should look at, red only for past a limit. Light and dark both ship.
-- **Keyboard and screen readers.** Focus the chart and the arrow keys step through
-  the data, with Home, End and Esc. A screen reader hears one sentence for the
-  whole chart, then a line for each step. Reduced motion turns the entrance off.
-- **Text stays 12px.** The chart redraws for its width instead of scaling, so
-  nothing overlaps or overflows at 390px or 1280px.
-- **One design standard.** Every chart takes the same colours, type, corners,
+- **Keyboard and screen readers.** Every component works from the keyboard. In a
+  chart the arrow keys step through the data, with Home, End and Esc, and a
+  screen reader hears one sentence for the whole chart, then a line for each
+  step. Reduced motion turns every entrance off.
+- **Charts keep 12px text.** A chart redraws for its width instead of scaling, so
+  its labels never overlap. No component overflows at 390px or 1280px.
+- **One design standard.** Every component takes the same colours, type, corners,
   spacing and motion from one set of tokens, so they read as one library. A
-  test holds every chart to them. See [Theming](#theming).
-- **Your words.** A `labels` prop covers every word a chart draws or says, so you
-  can rename or translate it.
+  test holds every component to them. See [Theming](#theming).
+- **Your words.** A `labels` prop covers every word a component draws or says, so
+  you can rename or translate it.
 
 ## Install
 
@@ -310,7 +314,7 @@ export function SupplierAnswer({ result }: { result: SupplierResult }) {
 }
 ```
 
-Each chart's page has the full props table, the keyboard map and the theme variables.
+Each component's page has the full props table, the keyboard map and the theme variables.
 
 ## Theming
 
@@ -344,7 +348,7 @@ Loading it is optional: without it, every component draws exactly the same.
 - **Light and dark are set separately.** A colour has two names: `--garage-accent`
   for light and `--garage-accent-dark` for dark. A colour that works on white
   rarely works on near-black. Values that are not colours have one name.
-- **A class on one chart still wins.** Each chart also has its own variables
+- **A class on one component still wins.** Each one also has its own variables
   (`--bch-highlight` on the bar chart), and those beat the shared ones.
 - **Text size is fixed.** Charts lay their labels out for 12px text on 16px
   lines, so those two are not tokens: a different size would make labels collide.

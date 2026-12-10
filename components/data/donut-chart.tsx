@@ -1,5 +1,5 @@
 "use client";
-// Donut chart · MIT License · (c) 2026 Bryan Oh · https://ui.bryangarage.dev/components/donut-chart
+// Donut chart · MIT License with Commons Clause · (c) 2026 Bryan Oh · https://ui.bryangarage.dev/components/donut-chart
 
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 

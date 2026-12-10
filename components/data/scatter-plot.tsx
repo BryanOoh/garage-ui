@@ -537,11 +537,11 @@ const LASSO_STEP = 4; // a loop keeps a point of the pointer's path every this m
 const TAP = 8; // a press that moves less than this is a tap, not a loop
 
 /** Solid, as the donut draws it: a ramp from deep to the colour to a pale tip, then film grain laid over it. */
-const RAMPS = [
+const RAMPS: readonly (readonly (readonly [number, string])[])[] = [
   [[0, "ramp-deep"], [0.4, "ramp-low"], [0.75, "highlight"], [0.95, "ramp-high"], [1, "ramp-tip"]],
   [[0, "part-2-deep"], [0.4, "part-2-low"], [0.75, "part-2"], [0.95, "part-2-high"], [1, "part-2-tip"]],
   [[0, "part-3-deep"], [0.4, "part-3-low"], [0.75, "part-3"], [0.95, "part-3-high"], [1, "part-3-tip"]],
-] as const;
+];
 /** The flat colour of each hue, for a dot with no size, a swatch and a key. */
 const FLAT = ["var(--scp-highlight)", "var(--scp-part-2)", "var(--scp-part-3)"];
 /** Film grain as one tile of SVG noise, the donut's: `mid` over a coloured bubble, `quiet` over a gray one. */

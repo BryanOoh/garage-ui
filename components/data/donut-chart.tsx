@@ -138,19 +138,30 @@ function arc(cx: number, cy: number, R: number, r: number, a0: number, a1: numbe
   return `M${P(R, o0)}A${R} ${R} 0 ${big} 1 ${P(R, o1)}L${P(r, i1)}A${r} ${r} 0 ${big} 0 ${P(r, i0)}Z`;
 }
 
-/** How the slices are filled: solid (the default: the slice asked about runs a colour ramp round its arc, every slice has grain) or dither (2px squares). Glow is drawn as solid: its 4px cells would break a thin ring. */
+/** How the slices are filled: solid (the default: the slice asked about runs a colour ramp round its arc, with slanted bands of light, and every slice has grain) or dither (2px squares). Glow is drawn as solid: its 4px cells would break a thin ring. */
 export type Visual = "solid" | "dither" | "glow";
 
 /**
  * The looks' numbers: dither's grid, how dense a gray slice is, and the density of the slice
  * asked about from where it starts to where it ends (`from` plus `rise` times how far along,
- * to the power `curve`); solid's ramp, a wedge every `wedge` px round the outer edge.
+ * to the power `curve`); solid's ramp, a wedge every `wedge` px round the ring's middle.
  */
 const LOOK = { size: 2, step: 3, gray: 0.82, from: 0.4, rise: 0.7, curve: 1.4, wedge: 3 };
 /** A 4x4 ordered (Bayer) threshold pattern, read row by row. */
 const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
 /** Where the slice asked about takes each colour of its ramp, start to end. */
 const RAMP = [[0, "ramp-deep"], [0.4, "ramp-low"], [0.75, "highlight"], [0.95, "ramp-high"], [1, "ramp-tip"]] as const;
+/** [where along the arc, half-width as a share of its length, half-width cap in px, colour, opacity, tilt]: the bar chart's solid bands, deep, cyan and pale. A deep band is `--dnc-deep-bands` times stronger in dark. */
+const BANDS = [[0.14, 0.22, 70, "deep", 0.2, 0.06], [0.62, 0.2, 60, "high", 0.36, -0.06], [0.9, 0.12, 38, "tip", 0.5, 0.04]] as const;
+/** How far a band leans off square to the arc, in radians: about 32 degrees, as on a bar. */
+const LEAN = 0.55;
+
+const mix = (a: string, b: string, t: number) => (t <= 0 ? a : t >= 1 ? b : `color-mix(in oklab,${a},${b} ${+(t * 100).toFixed(1)}%)`);
+
+/** Dither's colour at `g` (0 where the slice starts, 1 where it ends, in eighths): the middle three steps of the ramp, as on a bar. */
+export function ditherAt(g: number): string {
+  return g < 0.5 ? mix("var(--dnc-ramp-low)", "var(--dnc-highlight)", g * 2) : mix("var(--dnc-highlight)", "var(--dnc-ramp-high)", g * 2 - 1);
+}
 
 /** The ramp's colour at `t`, 0 where the slice starts and 1 where it ends. */
 export function rampAt(t: number): string {
@@ -162,23 +173,47 @@ export function rampAt(t: number): string {
   return u <= 0 ? `var(--dnc-${from})` : u >= 100 ? `var(--dnc-${to})` : `color-mix(in oklab,var(--dnc-${from}),var(--dnc-${to}) ${u}%)`;
 }
 
-/** Wedges from the centre, one ramp colour each, overlapping the next a little so no seam shows. The slice's own path cuts them to shape. */
-export function rampWedges(cx: number, cy: number, rad: number, a0: number, a1: number): { d: string; fill: string }[] {
-  const n = Math.max(2, Math.ceil(((a1 - a0) * rad) / LOOK.wedge));
-  const step = (a1 - a0) / n;
+/**
+ * Solid for the slice asked about, on a ring R and r: wedges across the ring, each the ramp's
+ * colour with the three bands of light laid over it, overlapping the next a little so no seam
+ * shows. A wedge leans as a band does on a bar, its outer end ahead, so the bands lie slanted
+ * round the arc. Lengths along the arc are measured round the ring's middle. The slice's own
+ * path cuts the wedges to shape.
+ */
+export function solidWedges(cx: number, cy: number, R: number, r: number, a0: number, a1: number): { d: string; fill: string }[] {
+  const mid = (R + r) / 2;
+  const len = (a1 - a0) * mid;
+  const [inner, outer] = [r - 2, R + GROW + 2];
+  const lean = Math.tan(LEAN);
+  const reach = (outer - mid) * lean + LOOK.wedge;
+  const n = Math.max(2, Math.ceil((len + 2 * reach) / LOOK.wedge));
+  const step = (len + 2 * reach) / n;
+  const at = (rad: number, s: number) => pt(cx, cy, rad, a0 + (s + (rad - mid) * lean) / mid).join(" ");
   return Array.from({ length: n }, (_, k) => {
-    const s = a0 + k * step;
-    const e = Math.min(a1, s + step * 1.5);
-    const [x0, y0] = pt(cx, cy, rad, s);
-    const [x1, y1] = pt(cx, cy, rad, e);
-    return { d: `M${cx} ${cy}L${x0} ${y0}A${rad} ${rad} 0 ${e - s > Math.PI ? 1 : 0} 1 ${x1} ${y1}Z`, fill: rampAt((k + 0.5) / n) };
+    const s = -reach + k * step;
+    const e = s + step * 1.5;
+    const c = s + step / 2;
+    let fill = rampAt(c / len);
+    // painted as a bar's are, the deep band on top
+    for (const [u, share, cap, name, alpha, tilt] of [...BANDS].reverse()) {
+      const o = alpha * (1 - (Math.abs(c - u * len) * Math.cos(LEAN + tilt)) / Math.min(cap, len * share));
+      if (o <= 0) continue;
+      const pct = `${+(o * 100).toFixed(1)}%`;
+      fill = `color-mix(in srgb,${fill},var(--dnc-sheen-${name}) ${name === "deep" ? `calc(${pct} * var(--dnc-deep-bands))` : pct})`;
+    }
+    return { d: `M${at(inner, s)}L${at(outer, s)}L${at(outer, e)}L${at(inner, e)}Z`, fill };
   });
 }
 
-/** Dither for the slice asked about: the 2px squares between radius r and R, from angle a0 to a1, denser toward its end (every square with `whole`, for the band of light). On the chart's own 3px grid, so they line up with the gray slices. */
-export function askedCells(cx: number, cy: number, R: number, r: number, a0: number, a1: number, whole = false): string {
+/**
+ * Dither for the slice asked about: the 2px squares between radius r and R, from angle a0 to
+ * a1, denser toward its end (every square with `whole`, for the band of light), grouped by how
+ * far along they are in eighths (`g`), which picks their colour. On the chart's own 3px grid, so
+ * they line up with the gray slices.
+ */
+export function askedCells(cx: number, cy: number, R: number, r: number, a0: number, a1: number, whole = false): { g: number; d: string }[] {
   const { size, step, from, rise, curve } = LOOK;
-  let d = "";
+  const groups = new Map<number, string>();
   for (let j = Math.floor((cy - R) / step); j * step <= cy + R; j++)
     for (let i = Math.floor((cx - R) / step); i * step <= cx + R; i++) {
       const x = i * step + size / 2 - cx;
@@ -189,9 +224,11 @@ export function askedCells(cx: number, cy: number, R: number, r: number, a0: num
       if (a < 0) a += 2 * Math.PI;
       if (a < a0 || a > a1) continue;
       const along = (a - a0) / Math.max(1e-9, a1 - a0);
-      if (whole || from + rise * Math.pow(along, curve) > (BAYER[(((j % 4) + 4) % 4) * 4 + (((i % 4) + 4) % 4)] + 0.5) / 16) d += `M${i * step} ${j * step}h${size}v${size}h-${size}z`;
+      if (!whole && from + rise * Math.pow(along, curve) <= (BAYER[(((j % 4) + 4) % 4) * 4 + (((i % 4) + 4) % 4)] + 0.5) / 16) continue;
+      const g = Math.round(along * 8) / 8;
+      groups.set(g, (groups.get(g) ?? "") + `M${i * step} ${j * step}h${size}v${size}h-${size}z`);
     }
-  return d;
+  return [...groups].sort((p, q) => p[0] - q[0]).map(([g, d]) => ({ g, d }));
 }
 
 /** Dither for a gray slice: one 4x4 Bayer block of squares at the gray density, repeated. */
@@ -507,7 +544,9 @@ export function DonutChart({ data = NONE, highlight, max = 5, format, labels, si
               {lay.arcs.map((a, i) =>
                 marked.includes(ps[i].label) ? (
                   <pattern key={i} id={`${mask}r${i}`} patternUnits="userSpaceOnUse" width={lay.width} height={lay.height}>
-                    {rampWedges(lay.cx, lay.cy, lay.R + GROW + 2, a.a0, a.a1).map((w, k) => <path key={k} d={w.d} style={{ fill: w.fill }} />)}
+                    {dither
+                      ? askedCells(lay.cx, lay.cy, lay.R + GROW, lay.r, a.a0, a.a1).map((c) => <path key={c.g} d={c.d} style={{ fill: ditherAt(c.g) }} />)
+                      : solidWedges(lay.cx, lay.cy, lay.R, lay.r, a.a0, a.a1).map((w, k) => <path key={k} d={w.d} style={{ fill: w.fill }} />)}
                   </pattern>
                 ) : null,
               )}
@@ -515,11 +554,6 @@ export function DonutChart({ data = NONE, highlight, max = 5, format, labels, si
                 <>
                   <pattern id={`${mask}t`} patternUnits="userSpaceOnUse" width={4 * LOOK.step} height={4 * LOOK.step}><path d={GRAY_CELLS} fill="#fff" /></pattern>
                   <mask id={`${mask}g`} maskUnits="userSpaceOnUse" x={0} y={0} width={lay.width} height={lay.height}><rect width={lay.width} height={lay.height} fill={`url(#${mask}t)`} /></mask>
-                  {lay.arcs.map((a, i) =>
-                    marked.includes(ps[i].label) ? (
-                      <mask key={i} id={`${mask}m${i}`} maskUnits="userSpaceOnUse" x={0} y={0} width={lay.width} height={lay.height}><path d={askedCells(lay.cx, lay.cy, lay.R + GROW, lay.r, a.a0, a.a1)} fill="#fff" /></mask>
-                    ) : null,
-                  )}
                 </>
               ) : (
                 (["mid", "quiet"] as const).map((g) => (
@@ -533,7 +567,7 @@ export function DonutChart({ data = NONE, highlight, max = 5, format, labels, si
                 const d = i === active ? a.dOn : a.d;
                 const on = i === active ? " dnc-on" : "";
                 return [
-                  <path key={i} className={`dnc-arc${lit ? " dnc-lit" : ""}${on}`} d={d} fillRule="evenodd" style={{ fill: paint(i) }} mask={dither ? `url(#${mask}${lit ? `m${i}` : "g"})` : undefined} {...pick(i)} />,
+                  <path key={i} className={`dnc-arc${lit ? " dnc-lit" : ""}${on}`} d={d} fillRule="evenodd" style={{ fill: paint(i) }} mask={dither && !lit ? `url(#${mask}g)` : undefined} {...pick(i)} />,
                   // solid's grain, laid over the slice in its own shape
                   dither ? null : <path key={`g${i}`} className={`dnc-arc dnc-grain${on}`} d={d} fillRule="evenodd" fill={`url(#${mask}${lit ? "mid" : "quiet"})`} />,
                 ];
@@ -558,7 +592,7 @@ export function DonutChart({ data = NONE, highlight, max = 5, format, labels, si
                 left: `calc(50% - ${lay.width / 2}px)`,
                 width: lay.width,
                 height: lay.height,
-                clipPath: `path("${dither ? askedCells(lay.cx, lay.cy, lay.R + GROW, lay.r, band.a0, band.a1, true) : band.dOn}")`,
+                clipPath: `path("${dither ? askedCells(lay.cx, lay.cy, lay.R + GROW, lay.r, band.a0, band.a1, true).map((c) => c.d).join("") : band.dOn}")`,
                 ["--dnc-x" as string]: `${lay.cx}px`,
                 ["--dnc-y" as string]: `${lay.cy}px`,
                 ["--dnc-a0" as string]: `${band.a0}rad`,
@@ -615,7 +649,7 @@ export function DonutChart({ data = NONE, highlight, max = 5, format, labels, si
 // variables; dnc-dark, or a shadcn-style .dark ancestor, switches the preset.
 export const DONUT_CHART_CSS = `
 :where(.dnc,.dnc-theme){
-  --dnc-1:#abb1ba;--dnc-2:#969ca6;--dnc-3:#818893;--dnc-4:#6d747f;--dnc-5:#5a616c;--dnc-highlight:var(--garage-accent,#2563eb);--dnc-lead:#9ca3af;--dnc-ramp-deep:var(--garage-ramp-deep,#4347c9);--dnc-ramp-low:var(--garage-ramp-low,#3f52e0);--dnc-ramp-high:var(--garage-ramp-high,#0369a1);--dnc-ramp-tip:var(--garage-ramp-tip,#67e8f9);--dnc-band-lit:#ffffff;--dnc-band-dither:#172554;
+  --dnc-1:#abb1ba;--dnc-2:#969ca6;--dnc-3:#818893;--dnc-4:#6d747f;--dnc-5:#5a616c;--dnc-highlight:var(--garage-accent,#2563eb);--dnc-lead:#9ca3af;--dnc-ramp-deep:var(--garage-ramp-deep,#4347c9);--dnc-ramp-low:var(--garage-ramp-low,#3f52e0);--dnc-ramp-high:var(--garage-ramp-high,#0369a1);--dnc-ramp-tip:var(--garage-ramp-tip,#67e8f9);--dnc-sheen-deep:#3730a3;--dnc-sheen-high:#22d3ee;--dnc-sheen-tip:#cffafe;--dnc-deep-bands:1;--dnc-band-lit:#ffffff;--dnc-band-dither:#172554;
   --dnc-text:var(--garage-text,#374151);--dnc-text-muted:var(--garage-text-muted,#6b7280);--dnc-text-strong:var(--garage-text-strong,#111827);--dnc-tip-bg:var(--garage-tip-bg,#ffffff);--dnc-tip-text:var(--garage-tip-text,#111827);--dnc-tip-border:var(--garage-tip-border,rgba(17,24,39,.1));
 }
 .dnc{position:relative;font-size:12px;font-weight:var(--garage-weight,400);line-height:16px;color:var(--dnc-text);outline:var(--garage-ring,2px) solid transparent;outline-offset:var(--garage-ring-offset,2px);-webkit-tap-highlight-color:transparent}
@@ -670,14 +704,15 @@ export const DONUT_CHART_CSS = `
 .dnc-tip small{font-size:12px;opacity:var(--garage-tip-note,.6);white-space:normal}
 .dnc-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 :where(.dnc-dark .dnc,.dnc.dnc-dark,.dnc-dark .dnc-theme,.dnc-theme.dnc-dark,.dark .dnc,.dark .dnc-theme){
-  --dnc-1:#4c525d;--dnc-2:#5d646f;--dnc-3:#6f7681;--dnc-4:#828994;--dnc-5:#979da7;--dnc-highlight:var(--garage-accent-dark,#4f8ff7);--dnc-lead:#6b7280;--dnc-ramp-deep:var(--garage-ramp-deep-dark,#3d46c2);--dnc-ramp-low:var(--garage-ramp-low-dark,#4a5fe6);--dnc-ramp-high:var(--garage-ramp-high-dark,#7fe0fa);--dnc-ramp-tip:var(--garage-ramp-tip-dark,#d6f7ff);--dnc-band-lit:#e6fbff;--dnc-band-dither:#e6fbff;
+  --dnc-1:#4c525d;--dnc-2:#5d646f;--dnc-3:#6f7681;--dnc-4:#828994;--dnc-5:#979da7;--dnc-highlight:var(--garage-accent-dark,#4f8ff7);--dnc-lead:#6b7280;--dnc-ramp-deep:var(--garage-ramp-deep-dark,#3d46c2);--dnc-ramp-low:var(--garage-ramp-low-dark,#4a5fe6);--dnc-ramp-high:var(--garage-ramp-high-dark,#7fe0fa);--dnc-ramp-tip:var(--garage-ramp-tip-dark,#d6f7ff);--dnc-sheen-deep:#2b318f;--dnc-sheen-high:#7fe0fa;--dnc-sheen-tip:#e6fbff;--dnc-deep-bands:1.3;--dnc-band-lit:#e6fbff;--dnc-band-dither:#e6fbff;
   --dnc-text:var(--garage-text-dark,#d1d5db);--dnc-text-muted:var(--garage-text-muted-dark,#9ca3af);--dnc-text-strong:var(--garage-text-strong-dark,#f9fafb);--dnc-tip-bg:var(--garage-tip-bg-dark,#232428);--dnc-tip-text:var(--garage-tip-text-dark,#f3f4f6);--dnc-tip-border:var(--garage-tip-border-dark,rgba(255,255,255,.08));
 }
 @media (forced-colors:active){
 .dnc{--garage-dim:1!important;--garage-tip-note:1!important}
-.dnc,.dnc-theme{--dnc-1:CanvasText!important;--dnc-2:CanvasText!important;--dnc-3:CanvasText!important;--dnc-4:CanvasText!important;--dnc-5:CanvasText!important;--dnc-highlight:Highlight!important;--dnc-lead:CanvasText!important;--dnc-ramp-deep:Highlight!important;--dnc-ramp-low:Highlight!important;--dnc-ramp-high:Highlight!important;--dnc-ramp-tip:Highlight!important;--dnc-band-lit:Highlight!important;--dnc-band-dither:Highlight!important;--dnc-text:CanvasText!important;--dnc-text-muted:CanvasText!important;--dnc-text-strong:CanvasText!important;--dnc-tip-bg:Canvas!important;--dnc-tip-text:CanvasText!important;--dnc-tip-border:CanvasText!important}
+.dnc,.dnc-theme{--dnc-1:CanvasText!important;--dnc-2:CanvasText!important;--dnc-3:CanvasText!important;--dnc-4:CanvasText!important;--dnc-5:CanvasText!important;--dnc-highlight:Highlight!important;--dnc-lead:CanvasText!important;--dnc-ramp-deep:Highlight!important;--dnc-ramp-low:Highlight!important;--dnc-ramp-high:Highlight!important;--dnc-ramp-tip:Highlight!important;--dnc-sheen-deep:Highlight!important;--dnc-sheen-high:Highlight!important;--dnc-sheen-tip:Highlight!important;--dnc-band-lit:Highlight!important;--dnc-band-dither:Highlight!important;--dnc-text:CanvasText!important;--dnc-text-muted:CanvasText!important;--dnc-text-strong:CanvasText!important;--dnc-tip-bg:Canvas!important;--dnc-tip-text:CanvasText!important;--dnc-tip-border:CanvasText!important}
 .dnc{forced-color-adjust:none}
 .dnc .dnc-arc{mask:none!important}
+/* the slice asked about drops its pattern, ramp, bands of light and squares with it, for the plain accent */
 .dnc .dnc-lit{fill:var(--dnc-highlight)!important}
 .dnc-grain,.dnc-band{display:none}
 }

@@ -1,5 +1,5 @@
 "use client";
-// Sparkline · MIT License · (c) 2026 Bryan Oh · https://ui.bryangarage.dev/components/sparkline
+// Sparkline · MIT License with Commons Clause · (c) 2026 Bryan Oh · https://ui.bryangarage.dev/components/sparkline
 
 import { useId, useState, type FocusEvent, type KeyboardEvent, type PointerEvent } from "react";
 
@@ -49,15 +49,22 @@ export function layout(opts: { values: readonly (number | null)[]; limit?: Limit
   const xAt = (i: number) => +(n <= 1 ? W - r : r + (i * (W - 2 * r)) / (n - 1)).toFixed(2);
 
   // one piece of line per run of values; a value alone between gaps is a round speck
-  const runs: string[][] = [];
+  const runs: [number, number][][] = [];
   let last = -1;
   values.forEach((v, i) => {
     if (!isNum(v)) return;
     if (last !== i - 1 || !runs.length) runs.push([]);
-    runs[runs.length - 1].push(`${xAt(i)},${yAt(v)}`);
+    runs[runs.length - 1].push([xAt(i), yAt(v)]);
     last = i;
   });
-  const d = runs.map((p) => `M${p.join("L")}${p.length === 1 ? "h0" : ""}`).join("");
+  // The line heads for the dot and stops the dot's radius plus a line width short of it, so the dot stands clear.
+  const end = runs[runs.length - 1];
+  if (end && end.length > 1) {
+    const [[px, py], [ex, ey]] = end.slice(-2);
+    const k = Math.max(0, 1 - (r + 1.5) / (Math.hypot(ex - px, ey - py) || 1));
+    end[end.length - 1] = [+(px + (ex - px) * k).toFixed(2), +(py + (ey - py) * k).toFixed(2)];
+  }
+  const d = runs.map((p) => `M${p.map(([x, y]) => `${x},${y}`).join("L")}${p.length === 1 ? "h0" : ""}`).join("");
   const points = values.map((v, i) => (isNum(v) ? { x: xAt(i), y: yAt(v), past: isPast(v, limit) } : null));
   const v = last >= 0 ? (values[last] as number) : null;
   const dot = v == null ? null : { x: xAt(last), y: yAt(v), past: isPast(v, limit) };
@@ -170,9 +177,16 @@ export function Sparkline({ values, limit, domain, width = 4, format, x, active,
   const vals = clean(values);
   const dp = decimalsOf(lim ? [...vals.filter(isNum), lim.value] : vals.filter(isNum));
   const l = layout({ values: vals, limit: lim, domain, width });
-  // the gradient switches colour at one height: red on the far side of the limit
-  const cut = l.redFrom == null ? 0 : Math.min(1, Math.max(0, l.redFrom / l.H));
-  const [above, below] = lim?.side === "lower" ? ["spk-s-line", "spk-s-over"] : ["spk-s-over", "spk-s-line"];
+  // The line keeps its own gray for half its length, then runs the accent's ramp toward the dot: indigo, the
+  // accent, cyan at the end; red when the latest value is past the limit. The part past the limit is the same
+  // line again, clipped to the far side of the limit (starting half a stroke past it), warming from red at the
+  // limit to orange at the edge of the drawing.
+  const warm: [string, number][] = l.dot?.past
+    ? [["spk-s-line", 0], ["spk-s-line", 0.5], ["spk-s-over", 1]]
+    : [["spk-s-line", 0], ["spk-s-line", 0.5], ["spk-s-low", 0.72], ["spk-s-focus", 0.88], ["spk-s-high", 1]];
+  const red = l.redFrom != null && l.points.some((p) => p?.past);
+  const lower = lim?.side === "lower";
+  const clip = lower ? { y: l.redFrom!, height: l.H + 4 - l.redFrom! } : { y: -4, height: (l.redFrom ?? 0) + 4 };
   const f = format ?? ((v: number) => v.toFixed(dp));
 
   // Reading a point: only with onActiveChange, so a sparkline in a sentence stays a picture.
@@ -236,16 +250,43 @@ export function Sparkline({ values, limit, domain, width = 4, format, x, active,
         {...reading}
       >
         <title id={`${id}t`}>{t.summary(vals, lim, f)}</title>
-        {lim && (
-          <linearGradient id={`${id}g`} gradientUnits="userSpaceOnUse" x1={0} y1={0} x2={0} y2={l.H}>
-            <stop className={above} offset={cut} />
-            <stop className={below} offset={cut} />
+        {l.d && (
+          <linearGradient id={`${id}w`} gradientUnits="userSpaceOnUse" x1={0} y1={0} x2={l.W} y2={0}>
+            {warm.map(([c, o]) => (
+              <stop key={o} className={c} offset={o} />
+            ))}
           </linearGradient>
         )}
+        {red && (
+          <linearGradient id={`${id}r`} gradientUnits="userSpaceOnUse" x1={0} y1={l.redFrom!} x2={0} y2={lower ? l.H - l.pad : l.pad}>
+            <stop className="spk-s-over" offset={0} />
+            <stop className="spk-s-warm" offset={0.5} />
+            <stop className="spk-s-hot" offset={1} />
+          </linearGradient>
+        )}
+        {red && (
+          <clipPath id={`${id}c`}>
+            <rect x={-4} width={l.W + 8} {...clip} />
+          </clipPath>
+        )}
         {l.limitY != null && <line className="spk-limit spk-late" x1={0} x2={l.W} y1={l.limitY} y2={l.limitY} />}
-        {l.d && <path className="spk-line" d={l.d} pathLength={1} style={lim ? { stroke: `url(#${id}g)` } : undefined} />}
+        {l.d && <path className="spk-line" d={l.d} pathLength={1} style={{ stroke: `url(#${id}w)` }} />}
+        {red && <path className="spk-line spk-line-over" d={l.d} pathLength={1} clipPath={`url(#${id}c)`} style={{ stroke: `url(#${id}r)` }} />}
         {at != null && <line className="spk-cross" x1={l.xAt(at)} x2={l.xAt(at)} y1={0} y2={l.H} />}
-        {l.dot && <circle className={`spk-dot spk-late${l.dot.past ? " spk-past" : ""}`} cx={l.dot.x} cy={l.dot.y} r={l.r} />}
+        {l.dot && (
+          // Lit from the side the line comes in on: the line's last colour there, the dot's own colour across it.
+          <radialGradient id={`${id}d`} cx={0.35} cy={0.35} r={0.75}>
+            {(l.dot.past
+              ? [["spk-s-hot", 0], ["spk-s-warm", 0.5], ["spk-s-over", 1]]
+              : [["spk-s-tip", 0], ["spk-s-focus", 0.6], ["spk-s-low", 1]]
+            ).map(([c, o]) => (
+              <stop key={o} className={c as string} offset={o} />
+            ))}
+          </radialGradient>
+        )}
+        {l.dot && (
+          <circle className={`spk-dot spk-late${l.dot.past ? " spk-past" : ""}`} cx={l.dot.x} cy={l.dot.y} r={l.r} style={{ fill: `url(#${id}d)` }} />
+        )}
         {p && <circle className="spk-read" cx={p.x} cy={p.y} r={l.r} data-past={p.past || undefined} />}
       </svg>
       {onActiveChange && (
@@ -267,6 +308,8 @@ export const SPARKLINE_CSS = `
 :where(.spk,.spk-theme){
   --spk-line:color-mix(in srgb,currentColor 55%,transparent);--spk-limit:color-mix(in srgb,currentColor 40%,transparent);
   --spk-focus:var(--garage-accent,#2563eb);--spk-over:var(--garage-over,#dc2626);
+  --spk-ramp-low:var(--garage-ramp-low,#3f52e0);--spk-ramp-high:var(--garage-ramp-high,#0369a1);--spk-ramp-tip:var(--garage-ramp-tip,#67e8f9);
+  --spk-over-warm:var(--garage-over-warm,#f05a28);--spk-over-high:var(--garage-over-high,#fb923c);
   --spk-read:currentColor;--spk-crosshair:color-mix(in srgb,currentColor 45%,transparent);
 }
 .spk{display:inline-block;flex:none;width:auto;height:.75em;max-width:100%;vertical-align:baseline;overflow:visible;fill:none}
@@ -281,17 +324,26 @@ export const SPARKLINE_CSS = `
 .spk-read{fill:var(--spk-read)}
 .spk-read[data-past]{fill:var(--spk-over)}
 .spk-sr{position:absolute;width:.0625em;height:.0625em;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.spk-line-over{stroke:var(--spk-over)}
 .spk-s-line{stop-color:var(--spk-line)}
+.spk-s-low{stop-color:var(--spk-ramp-low)}
+.spk-s-focus{stop-color:var(--spk-focus)}
+.spk-s-high{stop-color:var(--spk-ramp-high)}
+.spk-s-tip{stop-color:var(--spk-ramp-tip)}
 .spk-s-over{stop-color:var(--spk-over)}
+.spk-s-warm{stop-color:var(--spk-over-warm)}
+.spk-s-hot{stop-color:var(--spk-over-high)}
 .spk-late{animation:spk-fade var(--garage-duration-fade,.35s) ease var(--garage-delay-late,.6s) backwards}
 @keyframes spk-draw{from{stroke-dasharray:1 1;stroke-dashoffset:1}to{stroke-dasharray:1 1;stroke-dashoffset:0}}
 @keyframes spk-fade{from{opacity:0}}
 @media (prefers-reduced-motion:reduce){.spk-line,.spk-late{animation:none}}
 :where(.spk-dark .spk,.spk.spk-dark,.spk-dark .spk-theme,.spk-theme.spk-dark,.dark .spk,.dark .spk-theme){
   --spk-focus:var(--garage-accent-dark,#4f8ff7);--spk-over:var(--garage-over-dark,#ef4444);
+  --spk-ramp-low:var(--garage-ramp-low-dark,#4a5fe6);--spk-ramp-high:var(--garage-ramp-high-dark,#7fe0fa);--spk-ramp-tip:var(--garage-ramp-tip-dark,#d6f7ff);
+  --spk-over-warm:var(--garage-over-warm-dark,#f8572f);--spk-over-high:var(--garage-over-high-dark,#ffab5c);
 }
 @media (forced-colors:active){
-.spk,.spk-theme{--spk-line:CanvasText!important;--spk-limit:CanvasText!important;--spk-focus:Highlight!important;--spk-over:LinkText!important;--spk-read:CanvasText!important;--spk-crosshair:CanvasText!important}
+.spk,.spk-theme{--spk-line:CanvasText!important;--spk-limit:CanvasText!important;--spk-focus:Highlight!important;--spk-over:LinkText!important;--spk-ramp-low:Highlight!important;--spk-ramp-high:Highlight!important;--spk-ramp-tip:Highlight!important;--spk-over-warm:LinkText!important;--spk-over-high:LinkText!important;--spk-read:CanvasText!important;--spk-crosshair:CanvasText!important}
 .spk{forced-color-adjust:none}
 }
 `;

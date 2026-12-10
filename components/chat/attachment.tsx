@@ -551,7 +551,7 @@ export const ATTACHMENT_CSS = `
 .at[data-measure]>.at-chip{flex-shrink:0}
 .at-chip{position:relative;display:flex;align-items:center;gap:var(--garage-control-gap,8px);flex:0 1 auto;box-sizing:border-box;min-width:168px;max-width:224px;height:44px;padding:0 var(--garage-tip-gap,4px) 0 var(--garage-tip-gap,4px);border-radius:var(--garage-radius,8px);background:var(--at-off)}
 .at-chip[data-status=error]{max-width:none}
-.at-chip[data-status=error] .at-meta{display:flex}
+.at-chip[data-status=error] .at-meta{display:flex;overflow:visible}
 .at-why{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .at-dot,.at-retry{flex:none}
 .at-fill{position:absolute;inset:0;overflow:hidden;border-radius:inherit;background:var(--at-wash);clip-path:inset(0 calc(100% - var(--at-p) * 100%) 0 0);transition:clip-path var(--garage-duration-move,.5s) var(--garage-ease-settle,cubic-bezier(.22,1,.36,1));pointer-events:none}
@@ -569,7 +569,8 @@ export const ATTACHMENT_CSS = `
 .at-name{overflow:hidden;color:var(--at-text-strong);font-weight:var(--garage-weight-strong,600);text-overflow:ellipsis;white-space:nowrap}
 .at-meta{overflow:hidden;color:var(--at-text);font-size:12px;line-height:16px;text-overflow:ellipsis;white-space:nowrap}
 .at-chip[data-status=uploading] .at-meta{font-variant-numeric:tabular-nums}
-.at-retry{margin:0;padding:0;border:0;background:none;color:var(--at-text-strong);font:inherit;font-weight:var(--garage-weight-strong,600);text-decoration:underline;cursor:pointer;outline:none}
+.at-retry{margin:0;padding:0;border:0;background:none;color:var(--at-text-strong);font:inherit;font-weight:var(--garage-weight-strong,600);text-decoration:underline;cursor:pointer;outline:none;position:relative}
+.at-retry::before{content:"";position:absolute;top:50%;left:50%;width:max(100%,24px);height:24px;transform:translate(-50%,-50%)}
 .at-x{position:relative;display:grid;place-items:center;flex:none;width:32px;height:32px;margin:0;padding:0;border:0;border-radius:16px;background:none;color:var(--at-text-muted);cursor:pointer;outline:none;transition:background-color var(--garage-duration-state,.15s) ease}
 .at-x:hover{background-color:var(--at-hover)}
 .at-x svg,.at-hint svg{width:16px;height:16px;stroke-width:var(--garage-stroke-line,1.5px)}

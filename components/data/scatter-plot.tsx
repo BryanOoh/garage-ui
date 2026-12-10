@@ -1,7 +1,7 @@
 "use client";
-// Scatter plot · MIT License · (c) 2026 Bryan Oh · https://ui.bryangarage.dev/components/scatter-plot
+// Scatter plot · MIT License with Commons Clause · (c) 2026 Bryan Oh · https://ui.bryangarage.dev/components/scatter-plot
 
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 
 /**
  * Where a tooltip goes beside a mouse pointer: its top left 12px right of and
@@ -36,7 +36,8 @@ function followPointer(chart: HTMLElement | null, tip: HTMLElement | null, at: {
   tip.style.setProperty("--tip-y", `${p.y + c.top - o.top - parent.clientTop}px`);
 }
 
-export type Point = { name: string; x: number; y: number };
+/** A point. With a size it is a bubble whose area goes with the size; with a group it takes that group's colour. */
+export type Point = { name: string; x: number; y: number; size?: number; group?: string };
 /** A limit on one axis (y by default). side "upper" (the default): past it is above (or right of) it. "lower": below (or left of) it. */
 export type Limit = { value: number; side?: "upper" | "lower"; axis?: "x" | "y" };
 export type Measure = (text: string, bold?: boolean) => number;
@@ -50,7 +51,51 @@ const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFin
 
 /** Only the points with a finite x and y. */
 export function clean(points: readonly Point[]): Point[] {
-  return points.filter((p) => p && isNum(p.x) && isNum(p.y)).map((p) => ({ name: String(p.name ?? ""), x: p.x, y: p.y }));
+  return points
+    .filter((p) => p && isNum(p.x) && isNum(p.y))
+    .map((p) => ({
+      name: String(p.name ?? ""),
+      x: p.x,
+      y: p.y,
+      ...(isNum(p.size) && p.size >= 0 ? { size: p.size } : {}),
+      ...(typeof p.group === "string" && p.group ? { group: p.group } : {}),
+    }));
+}
+
+const R_MIN = 3; // the smallest bubble, so a tiny size can still be seen and pointed at
+const R_MAX = 18; // the largest bubble, on a plot this wide or wider
+const FULL = 480; // a narrower plot shrinks every bubble with it, so a phone's crowd still reads
+const HUES = 3; // groups that get a colour of their own; a fourth and later are gray
+
+/** A bubble's radius: its area goes with its size, so the radius goes with the square root. */
+export function radiusOf(size: number | undefined, max: number, rMax = R_MAX): number {
+  if (size == null || !(max > 0)) return R_MIN;
+  return Math.max(R_MIN, rMax * Math.sqrt(size / max));
+}
+
+/** The groups in the points: the order given first, then the rest as they appear. */
+export function groupsOf(points: readonly Point[], order: readonly string[] = []): string[] {
+  const seen = new Set(points.map((p) => p.group).filter((g): g is string => !!g));
+  return [...order.filter((g) => seen.has(g)), ...[...seen].filter((g) => !order.includes(g))];
+}
+
+/** Three round sizes for the size key: the largest round value at or under the biggest size, its half and its fifth. */
+export function sizeKey(max: number): number[] {
+  if (!(max > 0)) return [];
+  const p = Math.pow(10, Math.floor(Math.log10(max)));
+  const top = [5, 2, 1].map((m) => m * p).find((v) => v <= max) ?? p;
+  return [top / 5, top / 2, top];
+}
+
+/** Whether (x, y) is inside the loop, by counting how often a ray from it crosses the loop's edge. */
+export function insideLoop(loop: readonly (readonly [number, number])[], x: number, y: number): boolean {
+  let inside = false;
+  for (let i = 0, j = loop.length - 1; i < loop.length; j = i++) {
+    const [xi, yi] = loop[i];
+    const [xj, yj] = loop[j];
+    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
 }
 
 export const isPast = (p: Point, limit?: Limit) => {
@@ -121,13 +166,14 @@ export function linkWord(r: number): string {
 /** The order the arrow keys step in: left to right, bottom to top where x is the same. */
 export const stepOrder = (points: readonly Point[]) => points.map((_, i) => i).sort((a, b) => points[a].x - points[b].x || points[a].y - points[b].y);
 
-/** The point closest to (px, py), if it is within `reach` pixels. */
-export function nearest(dots: { cx: number; cy: number }[], px: number, py: number, reach: number): number | null {
+/** The point closest to (px, py), if it is within `reach` pixels; a bubble counts from its edge. */
+export function nearest(dots: { cx: number; cy: number; r?: number }[], px: number, py: number, reach: number): number | null {
   let best: number | null = null;
   let bd = reach * reach;
   dots.forEach((d, i) => {
-    const dd = (d.cx - px) ** 2 + (d.cy - py) ** 2;
-    if (dd <= bd) {
+    const dd = Math.max(0, Math.hypot(d.cx - px, d.cy - py) - (d.r ?? 0)) ** 2;
+    // on a tie (inside two bubbles) the smaller one wins: it is drawn on top
+    if (dd < bd || (dd === bd && (best == null || (d.r ?? 0) <= (dots[best].r ?? 0)))) {
       bd = dd;
       best = i;
     }
@@ -158,7 +204,7 @@ export function decimalsOf(values: readonly number[]): number {
 const hit = (a: Box, b: Box) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
 const HALF = 7; // half a 12px text line, plus a pixel
 
-export type Dot = { i: number; cx: number; cy: number; named: boolean; past: boolean };
+export type Dot = { i: number; cx: number; cy: number; r: number; named: boolean; past: boolean };
 export type PointLabel = Box & { i: number; name: string; value: string; x: number; y: number; anchor: "start" | "middle" | "end" };
 type Ref = { x1: number; y1: number; x2: number; y2: number; text: string; tx: number; ty: number; anchor: "start" | "end"; box: Box };
 
@@ -202,8 +248,17 @@ export function layout(opts: {
   while (every < all.length && pick().some((t, k, a) => k > 0 && t.x - t.w / 2 < a[k - 1].x + a[k - 1].w / 2 + 8)) every++;
   const xTicks = pick().map(({ v, text, x }) => ({ v, text, x }));
 
-  const dots: Dot[] = pts.map((p, i) => ({ i, cx: xAt(p.x), cy: yAt(p.y), named: named.has(p.name), past: isPast(p, limit) }));
-  const dotBox = (d: Dot): Box => ({ x0: d.cx - 5, y0: d.cy - 5, x1: d.cx + 5, y1: d.cy + 5 });
+  const bubbles = pts.some((p) => p.size != null);
+  const sMax = Math.max(0, ...pts.map((p) => p.size ?? 0));
+  const rMax = Math.max(R_MIN, R_MAX * Math.min(1, (R - L) / FULL));
+  const dots: Dot[] = pts.map((p, i) => {
+    const on = named.has(p.name);
+    return { i, cx: xAt(p.x), cy: yAt(p.y), r: bubbles ? radiusOf(p.size, sMax, rMax) : on ? 5 : 4, named: on, past: isPast(p, limit) };
+  });
+  const dotBox = (d: Dot): Box => {
+    const r = Math.max(5, d.r);
+    return { x0: d.cx - r, y0: d.cy - r, x1: d.cx + r, y1: d.cy + r };
+  };
   const namedBoxes = dots.filter((d) => d.named).map(dotBox);
   const placed: Box[] = [];
   const inside = (b: Box) => b.x0 >= L - 2 && b.x1 <= W && b.y0 >= T - 6 && b.y1 <= B;
@@ -247,8 +302,9 @@ export function layout(opts: {
       const mid = Math.min(Math.max(d.cx - w / 2, L), W - w);
       const at = (x: number, y: number, anchor: PointLabel["anchor"], x0: number): PointLabel =>
         ({ i: d.i, name, value, x, y, anchor, x0, x1: x0 + w, y0: y - HALF, y1: y + HALF });
+      const side = Math.max(8, d.r + 4);
       return [
-        ...(dys.includes(0) ? [at(d.cx + 8, d.cy, "start", d.cx + 8), at(d.cx - 8, d.cy, "end", d.cx - 8 - w)] : []),
+        ...(dys.includes(0) ? [at(d.cx + side, d.cy, "start", d.cx + side), at(d.cx - side, d.cy, "end", d.cx - side - w)] : []),
         ...dys.filter(Boolean).flatMap((dy) => [
           at(mid, d.cy + dy, "start", mid),
           at(d.cx + 4, d.cy + dy, "start", d.cx + 4),
@@ -309,10 +365,33 @@ export function layout(opts: {
     placed.push(trendLine.box);
   }
 
-  return { L, R, T, B, xAt, yAt, xTicks, yTicks, dots, labels, trendLine, limitLine, xName: { x: R, y: H - 4, text: names.x }, yName: { x: 0, y: 10, text: names.y } };
+  // back from chart pixels to values, for a loop drawn on the chart
+  const xOf = (px: number) => xAxis.lo + ((px - L) / (R - L)) * (xAxis.hi - xAxis.lo);
+  const yOf = (py: number) => yAxis.lo + ((B - py) / (B - T)) * (yAxis.hi - yAxis.lo);
+  return { L, R, T, B, xAt, yAt, xOf, yOf, bubbles, sMax, rMax, xTicks, yTicks, dots, labels, trendLine, limitLine, xName: { x: R, y: H - 4, text: names.x }, yName: { x: 0, y: 10, text: names.y } };
 }
 
 const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
+const andList = (xs: readonly string[]) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
+/** A size as text: thousands grouped, at most the decimals it has. */
+const sizeText = (v: number) => v.toLocaleString("en-US", { maximumFractionDigits: 3 });
+
+/** What the points picked by a loop, a group or the keys have in common, in one sentence: how many, their groups, the ranges, the total size. */
+export function picked(points: readonly Point[], names: { x: string; y: string }, f: (v: number, axis: Axis) => string = (v) => String(v), sizeName = "Size"): string {
+  const n = points.length;
+  if (!n) return "Nothing picked.";
+  const groups = groupsOf(points);
+  const who = !groups.length ? "" : groups.length === 1 ? `, all ${groups[0]}` : `, from ${andList(groups)}`;
+  const range = (axis: Axis) => {
+    const v = points.map((p) => p[axis]);
+    const lo = Math.min(...v);
+    const hi = Math.max(...v);
+    return lo === hi ? f(lo, axis) : `${f(lo, axis)} to ${f(hi, axis)}`;
+  };
+  const sizes = points.flatMap((p) => (p.size == null ? [] : [p.size]));
+  const total = sizes.length ? ` ${sizeName} ${sizeText(sizes.reduce((a, b) => a + b, 0))} in all.` : "";
+  return `${n} picked${who}. ${names.x} ${range("x")}, ${names.y} ${range("y")}.${total}`;
+}
 
 /** The chart in one sentence, for screen readers: the ranges, the link, the named points, the limit. */
 export function describe(
@@ -321,6 +400,7 @@ export function describe(
   highlight: readonly string[] = [],
   limit?: Limit,
   f: (v: number, axis: Axis) => string = (v) => String(v),
+  sizeName = "Size",
 ): string {
   const pts = clean(points);
   const n = pts.length;
@@ -340,6 +420,14 @@ export function describe(
   for (const name of highlight) {
     const p = pts.find((q) => q.name === name);
     if (p) out += ` ${name}: ${f(p.x, "x")}, ${f(p.y, "y")}${isPast(p, limit) ? `, ${side} the limit` : ""}.`;
+  }
+  const sizes = pts.flatMap((q) => (q.size == null ? [] : [q.size]));
+  if (sizes.length) out += ` Each point's area is its ${sizeName}, from ${sizeText(Math.min(...sizes))} to ${sizeText(Math.max(...sizes))}.`;
+  const groups = groupsOf(pts);
+  if (groups.length) {
+    out += ` ${groups.length} ${groups.length === 1 ? "group" : "groups"}: ${andList(groups)}.`;
+    const asked = highlight.filter((h) => groups.includes(h));
+    if (asked.length) out += ` ${andList(asked)} in the accent.`;
   }
   if (limit) {
     const ax: Axis = limit.axis === "x" ? "x" : "y";
@@ -364,7 +452,13 @@ export type ScatterPlotLabels = {
   table: string;
   point: string;
   /** The sentence screen readers hear for the whole chart; f formats a number as the labels do. */
-  summary: (points: readonly Point[], names: { x: string; y: string }, highlight: readonly string[], limit: Limit | undefined, f: (v: number, axis: Axis) => string) => string;
+  summary: (points: readonly Point[], names: { x: string; y: string }, highlight: readonly string[], limit: Limit | undefined, f: (v: number, axis: Axis) => string, sizeName: string) => string;
+  /** The sentence under the chart when points are picked by a loop, a group or the keys. */
+  picked: (points: readonly Point[], names: { x: string; y: string }, f: (v: number, axis: Axis) => string, sizeName: string) => string;
+  /** The button that clears what is picked. */
+  clear: string;
+  /** Table head for the group column. */
+  group: string;
 };
 
 export const SCATTER_PLOT_LABELS: ScatterPlotLabels = {
@@ -375,6 +469,9 @@ export const SCATTER_PLOT_LABELS: ScatterPlotLabels = {
   table: "Every point",
   point: "Name",
   summary: describe,
+  picked,
+  clear: "Clear",
+  group: "Group",
 };
 
 export type ScatterPlotProps = {
@@ -383,8 +480,15 @@ export type ScatterPlotProps = {
   /** What x and y measure, written on the axes: "Price per night", "Guest rating". */
   xName?: string;
   yName?: string;
-  /** The point or points the question names: drawn in the accent, each with its name and values beside it. */
+  /** The point or points the question names: drawn in the accent, each with its name and values beside it.
+   *  A group's name works too: that group takes the accent and every other group turns gray. */
   highlight?: string | readonly string[];
+  /** What a point's size measures, for the size key, the tooltip and the sentences: "Orders". */
+  sizeName?: string;
+  /** The order the groups take their colours in: the first the accent, then teal, then plum. Later groups are gray. */
+  groups?: readonly string[];
+  /** Draw round points to pick them; the sentence under the chart says what is inside. The group keys and Space pick from the keyboard. */
+  lasso?: boolean;
   /** A limit on y (or x): points past it turn red. */
   limit?: Limit;
   /** Draws the least-squares line through the points, named with how strong the link is. */
@@ -429,6 +533,27 @@ function msOf(el: Element | null, name: string, fallback: number): number {
   return Number.isFinite(n) ? (v.endsWith("ms") ? n : n * 1000) : fallback;
 }
 const REACH = 24; // hover picks the nearest point within this many pixels
+const LASSO_STEP = 4; // a loop keeps a point of the pointer's path every this many pixels
+const TAP = 8; // a press that moves less than this is a tap, not a loop
+
+/** Solid, as the donut draws it: a ramp from deep to the colour to a pale tip, then film grain laid over it. */
+const RAMPS = [
+  [[0, "ramp-deep"], [0.4, "ramp-low"], [0.75, "highlight"], [0.95, "ramp-high"], [1, "ramp-tip"]],
+  [[0, "part-2-deep"], [0.4, "part-2-low"], [0.75, "part-2"], [0.95, "part-2-high"], [1, "part-2-tip"]],
+  [[0, "part-3-deep"], [0.4, "part-3-low"], [0.75, "part-3"], [0.95, "part-3-high"], [1, "part-3-tip"]],
+] as const;
+/** The flat colour of each hue, for a dot with no size, a swatch and a key. */
+const FLAT = ["var(--scp-highlight)", "var(--scp-part-2)", "var(--scp-part-3)"];
+/** Film grain as one tile of SVG noise, the donut's: `mid` over a coloured bubble, `quiet` over a gray one. */
+const grainTile = (freq: number, slope: number) => {
+  const ch = (c: string) => `<feFunc${c} type='linear' slope='${slope}' intercept='${+((1 - slope) / 2).toFixed(3)}'/>`;
+  return "data:image/svg+xml," + encodeURIComponent(
+    `<svg xmlns='http://www.w3.org/2000/svg' width='128' height='128'><filter id='g' x='0' y='0' width='1' height='1' color-interpolation-filters='sRGB'>` +
+    `<feTurbulence type='fractalNoise' baseFrequency='${freq}' numOctaves='2' seed='7' stitchTiles='stitch'/><feColorMatrix type='saturate' values='0'/>` +
+    `<feComponentTransfer>${ch("R")}${ch("G")}${ch("B")}<feFuncA type='linear' slope='0' intercept='1'/></feComponentTransfer></filter><rect width='128' height='128' filter='url(#g)'/></svg>`,
+  );
+};
+const GRAIN = { mid: grainTile(1.55, 1.9), quiet: grainTile(1.7, 0.55) };
 
 /** The host's font and the two weights the CSS draws with: a --garage-weight token set above the chart wins. */
 type Font = { family: string; regular: string; strong: string };
@@ -458,7 +583,10 @@ function mixModel(a: Model, b: Model, t: number): Model {
   const mix = (p: number, q: number) => p + (q - p) * t;
   if (a.points.length !== b.points.length) return b;
   return {
-    points: b.points.map((p, i) => ({ name: p.name, x: mix(a.points[i].x, p.x), y: mix(a.points[i].y, p.y) })),
+    points: b.points.map((p, i) => {
+      const was = a.points[i].size;
+      return { ...p, x: mix(a.points[i].x, p.x), y: mix(a.points[i].y, p.y), ...(p.size != null && was != null ? { size: mix(was, p.size) } : {}) };
+    }),
     limit: b.limit && a.limit && a.limit.axis === b.limit.axis ? { ...b.limit, value: mix(a.limit.value, b.limit.value) } : b.limit,
   };
 }
@@ -492,7 +620,8 @@ function useGlide(target: Model, still: boolean, el: { current: Element | null }
   return still ? target : shown;
 }
 
-export function ScatterPlot({ data, xName = "x", yName = "y", highlight, limit, trend = false, format, labels, height = 280, className, replayKey = 0 }: ScatterPlotProps) {
+export function ScatterPlot({ data, xName = "x", yName = "y", highlight, sizeName = "Size", groups: groupOrder, lasso = false, limit, trend = false, format, labels, height = 280, className, replayKey = 0 }: ScatterPlotProps) {
+  const uid = useId().replace(/[^a-zA-Z0-9_-]/g, "");
   const t = labels ? { ...SCATTER_PLOT_LABELS, ...labels } : SCATTER_PLOT_LABELS;
   const wrap = useRef<HTMLDivElement>(null);
   const tipBox = useRef<HTMLDivElement>(null);
@@ -510,6 +639,11 @@ export function ScatterPlot({ data, xName = "x", yName = "y", highlight, limit, 
   const [run, setRun] = useState(0);
   const [active, setActive] = useState<number | null>(null);
   const [byKey, setByKey] = useState(false);
+  // what a loop, a group key or Space picked, as indexes into the points; the loop itself in values, so it holds through a resize
+  const [chosen, setChosen] = useState<number[] | null>(null);
+  const [loop, setLoop] = useState<[number, number][] | null>(null);
+  const drawing = useRef<{ x: number; y: number; far: boolean } | null>(null);
+  const [closed, setClosed] = useState(true);
 
   // The target changes only when the content does, so fresh array literals
   // on every parent render don't restart the glide.
@@ -520,6 +654,8 @@ export function ScatterPlot({ data, xName = "x", yName = "y", highlight, limit, 
   if (key !== targetKey) {
     setTargetKey(key);
     setTarget(make());
+    setChosen(null);
+    setLoop(null);
   }
   const m = useGlide(target, still, wrap);
 
@@ -577,14 +713,75 @@ export function ScatterPlot({ data, xName = "x", yName = "y", highlight, limit, 
   const f = (v: number, axis: Axis) => fmt(v, axis, "label", 1);
   const names = { x: xName, y: yName };
   const lay = w > 0 ? layout({ points: m.points, highlight: hl, limit: m.limit, trend, width: w, height, measure, format: fmt, names, words: { limit: t.limit, trend: t.trend } }) : null;
-  const label = t.summary(data, names, hl, target.limit, f);
+  const label = t.summary(data, names, hl, target.limit, f, sizeName);
   const order = stepOrder(pts);
 
-  const onPoint = (e: PointerEvent<SVGSVGElement>) => {
-    if (!lay) return;
+  // Colour per group, the stacked bar's way: the first group the accent, then teal, then plum, later ones gray.
+  // A group the question names takes the accent alone and every other point turns gray.
+  const groupList = groupsOf(pts, groupOrder);
+  const asked = hl.filter((h) => groupList.includes(h));
+  const hueOf = (q: Point | undefined, named: boolean): number => {
+    if (!q) return -1;
+    if (asked.length) return q.group && asked.includes(q.group) ? 0 : named ? 0 : -1;
+    if (groupList.length) return q.group ? (groupList.indexOf(q.group) < HUES ? groupList.indexOf(q.group) : -1) : -1;
+    return named ? 0 : -1;
+  };
+  const picks = chosen ? new Set(chosen) : null;
+  const pickGroup = (g: string) => {
+    const idx = pts.flatMap((q, i) => (q.group === g ? [i] : []));
+    setLoop(null);
+    setChosen((c) => (c && c.length === idx.length && c.every((i) => idx.includes(i)) ? null : idx));
+  };
+  const clearPicks = () => {
+    setChosen(null);
+    setLoop(null);
+  };
+
+  const at = (e: PointerEvent<SVGSVGElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  };
+  const onPoint = (e: PointerEvent<SVGSVGElement>) => {
+    if (!lay || drawing.current?.far) return;
+    const { x, y } = at(e);
     setByKey(false);
-    setActive(nearest(lay.dots, e.clientX - r.left, e.clientY - r.top, REACH));
+    // a plain point is picked from its centre, a bubble from its edge
+    setActive(nearest(lay.bubbles ? lay.dots : lay.dots.map(({ cx, cy }) => ({ cx, cy })), x, y, REACH));
+  };
+  // Lasso: press and draw round the points; a press that hardly moves is a tap and reads the nearest point instead
+  const onDown = (e: PointerEvent<SVGSVGElement>) => {
+    onPoint(e);
+    if (!lasso || !lay || e.button !== 0) return;
+    const { x, y } = at(e);
+    e.preventDefault();
+    drawing.current = { x, y, far: false };
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+  };
+  const onMove = (e: PointerEvent<SVGSVGElement>) => {
+    const d = drawing.current;
+    if (!d || !lay) return onPoint(e);
+    const { x, y } = at(e);
+    if (!d.far) {
+      if (Math.hypot(x - d.x, y - d.y) < TAP) return;
+      d.far = true;
+      setClosed(false);
+      setActive(null);
+      setChosen(null);
+      setLoop([[lay.xOf(d.x), lay.yOf(d.y)]]);
+    }
+    setLoop((l) => {
+      if (!l) return l;
+      const [lx, ly] = l[l.length - 1];
+      return Math.hypot(lay.xAt(lx) - x, lay.yAt(ly) - y) < LASSO_STEP ? l : [...l, [lay.xOf(x), lay.yOf(y)]];
+    });
+  };
+  const onUp = () => {
+    const d = drawing.current;
+    drawing.current = null;
+    setClosed(true);
+    if (!d?.far || !loop) return;
+    // inside or out does not change with the scale, so the loop is tested in values
+    setChosen(pts.flatMap((q, i) => (insideLoop(loop, q.x, q.y) ? [i] : [])));
   };
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
     if (!order.length) return;
@@ -595,7 +792,21 @@ export function ScatterPlot({ data, xName = "x", yName = "y", highlight, limit, 
     else if (e.key === "ArrowLeft" || e.key === "ArrowDown") next = at < 0 ? start : order[Math.max(0, at - 1)];
     else if (e.key === "Home") next = order[0];
     else if (e.key === "End") next = order[order.length - 1];
-    else if (e.key === "Escape") next = null;
+    else if (e.key === "Escape") {
+      // Esc clears what is picked first, then the reading
+      if (chosen) {
+        e.preventDefault();
+        return clearPicks();
+      }
+      next = null;
+    } else if (e.key === " " && lasso && active != null) {
+      e.preventDefault();
+      setLoop(null);
+      return setChosen((c) => {
+        const now = c?.includes(active) ? c.filter((i) => i !== active) : [...(c ?? []), active];
+        return now.length ? now : null;
+      });
+    }
     if (next === undefined) return;
     e.preventDefault();
     setByKey(true);
@@ -619,13 +830,17 @@ export function ScatterPlot({ data, xName = "x", yName = "y", highlight, limit, 
   const coveredX = (tx: number, text: string) => pills != null && Math.abs(tx - pills.x) < (measure(text) + pills.xw) / 2 + 4;
   const coveredY = (ty: number) => pills != null && Math.abs(ty - pills.y) < 18;
   const cell = (q: Point, axis: Axis) => `${f(q[axis], axis)}${target.limit && (target.limit.axis ?? "y") === axis && isPast(q, target.limit) ? `, ${t.past(target.limit)}` : ""}`;
-  const colour = (d: Dot) => (d.past ? "var(--scp-over)" : d.named ? "var(--scp-highlight)" : "var(--scp-dot)");
-  const cls = ["scp", phase === "wait" && !still ? "scp-wait" : "", phase === "play" && !still ? "scp-play" : "", className ?? ""].filter(Boolean).join(" ");
-  // gray first, then red, then the named points on top
-  const drawn = lay ? [...lay.dots].sort((a, b) => +a.named - +b.named || +a.past - +b.past) : [];
+  const colour = (d: Dot) => (d.past ? "var(--scp-over)" : (FLAT[hueOf(pts[d.i], d.named)] ?? "var(--scp-dot)"));
+  const bubbles = pts.some((q) => q.size != null);
+  const keys = bubbles && lay ? sizeKey(lay.sMax) : [];
+  const said = chosen ? t.picked(chosen.map((i) => pts[i]), names, f, sizeName) : "";
+  const extras = groupList.length > 0 || bubbles || lasso;
+  const cls = ["scp", lasso ? "scp-lasso" : "", phase === "wait" && !still ? "scp-wait" : "", phase === "play" && !still ? "scp-play" : "", className ?? ""].filter(Boolean).join(" ");
+  // gray first, then red, then the named points on top; bubbles largest first, so a small one is never hidden
+  const drawn = lay ? [...lay.dots].sort((a, b) => +a.named - +b.named || +a.past - +b.past || b.r - a.r) : [];
 
   return (
-    <div ref={wrap} className={cls} style={{ height }} role="group" aria-label={label} tabIndex={0} onKeyDown={(e) => { mouse.current = null; onKey(e); }}
+    <div ref={wrap} className={cls} style={extras ? undefined : { height }} role="group" aria-label={label} tabIndex={0} onKeyDown={(e) => { mouse.current = null; onKey(e); }}
       onPointerMove={follow}
       onPointerDown={follow}
       onPointerLeave={follow} onBlur={() => setActive(null)}>
@@ -636,10 +851,25 @@ export function ScatterPlot({ data, xName = "x", yName = "y", highlight, limit, 
           width={w}
           height={height}
           aria-hidden="true"
-          onPointerMove={onPoint}
-          onPointerDown={onPoint}
-          onPointerLeave={(e) => e.pointerType === "mouse" && setActive(null)}
+          onPointerMove={onMove}
+          onPointerDown={onDown}
+          onPointerUp={onUp}
+          onPointerCancel={onUp}
+          onPointerLeave={(e) => e.pointerType === "mouse" && !drawing.current && setActive(null)}
         >
+          {bubbles && (
+            <defs>
+              {/* each bubble runs its ramp from the bottom left to the top right, across the circle itself */}
+              {RAMPS.map((stops, h) => (
+                <linearGradient key={h} id={`${uid}h${h}`} x1=".22" y1=".78" x2=".8" y2=".2">
+                  {stops.map(([o, v]) => <stop key={o} offset={o} style={{ stopColor: `var(--scp-${v})` }} />)}
+                </linearGradient>
+              ))}
+              {(["mid", "quiet"] as const).map((g) => (
+                <pattern key={g} id={`${uid}${g}`} patternUnits="userSpaceOnUse" width={128} height={128}><image href={GRAIN[g]} width={128} height={128} /></pattern>
+              ))}
+            </defs>
+          )}
           <g key={run}>
             {lay.yTicks.map((k) => (
               <g key={`y${k.v}`}>
@@ -665,21 +895,47 @@ export function ScatterPlot({ data, xName = "x", yName = "y", highlight, limit, 
             {cur && (
               <path className="scp-guide" d={`M${lay.L},${cur.cy}H${cur.cx}V${lay.B}`} fill="none" stroke="var(--scp-crosshair)" style={{ strokeWidth: "var(--garage-stroke-hair,1px)" }} shapeRendering="crispEdges" />
             )}
-            {drawn.map((d) => (
-              <circle
-                key={d.i}
-                className={d.named || d.past ? "scp-mark" : "scp-mark scp-dot"}
-                style={{
-                  animationDelay: `${Math.round(((d.cx - lay.L) / Math.max(1, lay.R - lay.L)) * 400)}ms`,
-                  strokeWidth: d.named ? "var(--garage-stroke-strong,2px)" : "var(--garage-stroke-line,1.5px)",
-                }}
-                cx={d.cx}
-                cy={d.cy}
-                r={d.named ? 5 : 4}
-                fill={colour(d)}
-                stroke="var(--scp-surface)"
+            {drawn.map((d) => {
+              const h = hueOf(pts[d.i], d.named);
+              const out = picks && !picks.has(d.i) ? " scp-out" : "";
+              const delay = `${Math.round(((d.cx - lay.L) / Math.max(1, lay.R - lay.L)) * 400)}ms`;
+              if (!bubbles)
+                return (
+                  <circle
+                    key={d.i}
+                    className={(d.named || d.past || h >= 0 ? "scp-mark" : "scp-mark scp-dot") + out}
+                    style={{
+                      animationDelay: delay,
+                      strokeWidth: d.named ? "var(--garage-stroke-strong,2px)" : "var(--garage-stroke-line,1.5px)",
+                    }}
+                    cx={d.cx}
+                    cy={d.cy}
+                    r={d.r}
+                    fill={colour(d)}
+                    stroke="var(--scp-surface)"
+                  />
+                );
+              // a bubble: its ramp (gray stays flat), the grain over it, and a thin ring in the surface colour so overlaps keep their edges
+              const lit = !d.past && h >= 0;
+              return (
+                <g key={d.i} className={"scp-mark" + out} style={{ animationDelay: delay }}>
+                  <circle className={lit || d.past ? "scp-lit" : "scp-dot"} cx={d.cx} cy={d.cy} r={d.r} fill={lit ? `url(#${uid}h${h})` : colour(d)} />
+                  <circle className={`scp-grain ${lit || d.past ? "scp-lit" : "scp-dot"}`} cx={d.cx} cy={d.cy} r={d.r} fill={`url(#${uid}${lit ? "mid" : "quiet"})`} />
+                  <circle cx={d.cx} cy={d.cy} r={d.r} fill="none" stroke="var(--scp-surface)" style={{ strokeWidth: d.named ? "var(--garage-stroke-strong,2px)" : "var(--garage-stroke-hair,1px)" }} />
+                </g>
+              );
+            })}
+            {loop && loop.length > 1 && (
+              <path
+                className="scp-loop"
+                d={`M${loop.map(([x, y]) => `${lay.xAt(x)},${lay.yAt(y)}`).join("L")}${closed ? "Z" : ""}`}
+                fill="none"
+                stroke="var(--scp-text-strong)"
+                style={{ strokeWidth: "var(--garage-stroke-line,1.5px)" }}
+                strokeLinejoin="round"
+                strokeLinecap="round"
               />
-            ))}
+            )}
             {lay.trendLine && (
               <g className="scp-late">
                 <line x1={lay.trendLine.x1} y1={lay.trendLine.y1} x2={lay.trendLine.x2} y2={lay.trendLine.y2} stroke="var(--scp-trend)" style={{ strokeWidth: "var(--garage-stroke-line,1.5px)" }} strokeLinecap="round" />
@@ -694,7 +950,7 @@ export function ScatterPlot({ data, xName = "x", yName = "y", highlight, limit, 
                 {b.value && <tspan className="scp-muted"> {b.value}</tspan>}
               </text>
             ))}
-            {cur && <circle cx={cur.cx} cy={cur.cy} r={6} fill={colour(cur)} stroke="var(--scp-text-strong)" style={{ strokeWidth: "var(--garage-stroke-strong,2px)" }} />}
+            {cur && <circle cx={cur.cx} cy={cur.cy} r={bubbles ? cur.r + 1 : 6} fill={bubbles ? "none" : colour(cur)} stroke="var(--scp-text-strong)" style={{ strokeWidth: "var(--garage-stroke-strong,2px)" }} />}
             {pills && (
               <g className="scp-pill">
                 <rect x={pills.x - pills.xw / 2} y={lay.B + 4} width={pills.xw} height={20} rx={10} />
@@ -716,7 +972,7 @@ export function ScatterPlot({ data, xName = "x", yName = "y", highlight, limit, 
           }}
           aria-hidden="true"
         >
-          <span className="scp-tip-title">{p.name}</span>
+          <span className="scp-tip-title">{p.group ? `${p.name} · ${p.group}` : p.name}</span>
           <span className="scp-tip-row">
             <i style={{ background: colour(cur) }} />
             {xName}
@@ -727,13 +983,56 @@ export function ScatterPlot({ data, xName = "x", yName = "y", highlight, limit, 
             {yName}
             <em>{f(p.y, "y")}</em>
           </span>
+          {p.size != null && (
+            <span className="scp-tip-row">
+              <i style={{ background: colour(cur) }} />
+              {sizeName}
+              <em>{sizeText(p.size)}</em>
+            </span>
+          )}
           {note && <small>{note}</small>}
           {shared > 0 && <small>{t.more(shared)}</small>}
         </div>
       )}
       <span className="scp-sr" aria-live="polite">
-        {byKey && p ? `${p.name}. ${xName} ${f(p.x, "x")}. ${yName} ${f(p.y, "y")}.${note ? ` ${note}.` : ""}${shared ? ` ${t.more(shared)}.` : ""}` : ""}
+        {byKey && p ? `${p.name}${p.group ? `, ${p.group}` : ""}. ${xName} ${f(p.x, "x")}. ${yName} ${f(p.y, "y")}.${p.size != null ? ` ${sizeName} ${sizeText(p.size)}.` : ""}${note ? ` ${note}.` : ""}${shared ? ` ${t.more(shared)}.` : ""}${chosen?.includes(cur!.i) ? ` ${t.picked([p], names, f, sizeName).split(".")[0]}.` : ""}` : ""}
       </span>
+      {extras && (
+        <div className="scp-legend">
+          {groupList.map((g, k) => {
+            const swatch = <i style={{ background: FLAT[asked.length ? (asked.includes(g) ? 0 : -1) : k] ?? "var(--scp-dot)" }} />;
+            const on = chosen != null && pts.every((q, i) => (q.group === g) === chosen.includes(i));
+            return lasso ? (
+              <button key={g} type="button" aria-pressed={on} onClick={() => pickGroup(g)}>{swatch}{g}</button>
+            ) : (
+              <span key={g}>{swatch}{g}</span>
+            );
+          })}
+          {keys.length > 0 && lay && (
+            <span className="scp-size" aria-hidden="true">
+              <span>{sizeName}</span>
+              {keys.map((v) => {
+                const r = radiusOf(v, lay.sMax, lay.rMax);
+                return (
+                  <span key={v}>
+                    <svg width={2 * r + 2} height={2 * lay.rMax + 2}><circle cx={r + 1} cy={2 * lay.rMax + 1 - r} r={r} fill="none" stroke="var(--scp-text-muted)" style={{ strokeWidth: "var(--garage-stroke-hair,1px)" }} /></svg>
+                    {sizeText(v)}
+                  </span>
+                );
+              })}
+            </span>
+          )}
+        </div>
+      )}
+      {extras && (
+        <p className="scp-said" aria-live="polite">
+          {said && (
+            <>
+              {said} <button type="button" onClick={clearPicks}>{t.clear}</button>
+            </>
+          )}
+        </p>
+      )}
       {/* a caption sits outside its table's box, so hiding the table alone leaves it on screen */}
       <div className="scp-sr">
         <table>
@@ -743,6 +1042,8 @@ export function ScatterPlot({ data, xName = "x", yName = "y", highlight, limit, 
               <th scope="col">{t.point}</th>
               <th scope="col">{xName}</th>
               <th scope="col">{yName}</th>
+              {groupList.length > 0 && <th scope="col">{t.group}</th>}
+              {bubbles && <th scope="col">{sizeName}</th>}
             </tr>
           </thead>
           <tbody>
@@ -751,6 +1052,8 @@ export function ScatterPlot({ data, xName = "x", yName = "y", highlight, limit, 
                 <th scope="row">{pts[i].name}</th>
                 <td>{cell(pts[i], "x")}</td>
                 <td>{cell(pts[i], "y")}</td>
+                {groupList.length > 0 && <td>{pts[i].group ?? ""}</td>}
+                {bubbles && <td>{pts[i].size == null ? "" : sizeText(pts[i].size!)}</td>}
               </tr>
             ))}
           </tbody>
@@ -773,6 +1076,8 @@ export const SCATTER_PLOT_CSS = `
   --scp-trend:#4b5563;--scp-limit:var(--garage-text,#374151);--scp-crosshair:#9ca3af;--scp-surface:var(--garage-surface,#ffffff);
   --scp-text:var(--garage-text,#374151);--scp-text-muted:var(--garage-text-muted,#6b7280);--scp-text-strong:var(--garage-text-strong,#111827);
   --scp-tip-bg:var(--garage-tip-bg,#ffffff);--scp-tip-text:var(--garage-tip-text,#111827);--scp-tip-border:var(--garage-tip-border,rgba(17,24,39,.1));
+  --scp-bubble-opacity:.85;--scp-ramp-deep:var(--garage-ramp-deep,#4347c9);--scp-ramp-low:var(--garage-ramp-low,#3f52e0);--scp-ramp-high:var(--garage-ramp-high,#0369a1);--scp-ramp-tip:var(--garage-ramp-tip,#67e8f9);
+  --scp-part-2:#00a383;--scp-part-3:#8a428e;--scp-part-2-deep:#065f52;--scp-part-2-low:#03806b;--scp-part-2-high:#2fb67a;--scp-part-2-tip:#d9f99d;--scp-part-3-deep:#4a1d55;--scp-part-3-low:#6d2f75;--scp-part-3-high:#c56cc0;--scp-part-3-tip:#f5c6ef;
 }
 .scp{
   position:relative;font-size:12px;font-weight:var(--garage-weight,400);line-height:16px;outline:var(--garage-ring,2px) solid transparent;outline-offset:var(--garage-ring-offset,2px);
@@ -787,7 +1092,21 @@ export const SCATTER_PLOT_CSS = `
 .scp .scp-strong{font-weight:var(--garage-weight-strong,600);fill:var(--scp-text-strong)}
 .scp .scp-halo{paint-order:stroke;stroke:var(--scp-surface);stroke-width:var(--garage-halo,4px);stroke-linejoin:round}
 .scp .scp-dot{fill-opacity:var(--scp-dot-opacity)}
-.scp .scp-mark{transform-box:fill-box;transform-origin:center}
+.scp .scp-lit{fill-opacity:var(--scp-bubble-opacity)}
+.scp .scp-grain{mix-blend-mode:overlay;pointer-events:none}
+.scp .scp-mark{transform-box:fill-box;transform-origin:center;transition:opacity var(--garage-duration-state,.15s) ease}
+.scp .scp-out{opacity:var(--garage-dim,.35)}
+.scp-lasso svg{touch-action:none;cursor:crosshair;-webkit-user-select:none;user-select:none}
+.scp-legend{display:flex;flex-wrap:wrap;align-items:center;gap:var(--garage-list-gap,8px) var(--garage-legend-gap,16px);margin:var(--garage-legend-space,16px) 0 0;color:var(--scp-text)}
+.scp-legend>span,.scp-legend button{display:inline-flex;align-items:center;gap:var(--garage-swatch-gap,8px)}
+.scp-size span{display:inline-flex;align-items:flex-end;gap:var(--garage-swatch-gap,8px)}
+.scp-legend button,.scp-said button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+.scp-legend button[aria-pressed=true]{color:var(--scp-text-strong);text-decoration:underline}
+.scp-legend button:focus-visible,.scp-said button:focus-visible{outline:none;box-shadow:0 0 0 var(--garage-ring,2px) var(--scp-highlight);border-radius:var(--garage-radius,8px)}
+.scp-legend i{flex:none;width:var(--garage-swatch,8px);height:var(--garage-swatch,8px);border-radius:50%}
+.scp-size{display:inline-flex;align-items:flex-end;gap:var(--garage-swatch-gap,8px);color:var(--scp-text-muted)}
+.scp-said{margin:var(--garage-list-gap,8px) 0 0;min-height:16px;color:var(--scp-text)}
+.scp-said button{color:var(--scp-text-strong);text-decoration:underline}
 .scp-wait .scp-mark,.scp-wait .scp-late{opacity:0}
 .scp-play .scp-mark{animation:scp-pop var(--garage-duration-fade,.35s) var(--garage-ease-settle,cubic-bezier(.22,1,.36,1)) both}
 .scp-play .scp-late{animation:scp-fade var(--garage-duration-fade,.35s) ease var(--garage-delay-late,.6s) both}
@@ -811,10 +1130,13 @@ export const SCATTER_PLOT_CSS = `
   --scp-trend:#c4c8cf;--scp-limit:var(--garage-text-dark,#d1d5db);--scp-crosshair:#6b7280;--scp-surface:var(--garage-surface-dark,#1a1b1e);
   --scp-text:var(--garage-text-dark,#d1d5db);--scp-text-muted:var(--garage-text-muted-dark,#9ca3af);--scp-text-strong:var(--garage-text-strong-dark,#f9fafb);
   --scp-tip-bg:var(--garage-tip-bg-dark,#232428);--scp-tip-text:var(--garage-tip-text-dark,#f3f4f6);--scp-tip-border:var(--garage-tip-border-dark,rgba(255,255,255,.08));
+  --scp-bubble-opacity:.85;--scp-ramp-deep:var(--garage-ramp-deep-dark,#3d46c2);--scp-ramp-low:var(--garage-ramp-low-dark,#4a5fe6);--scp-ramp-high:var(--garage-ramp-high-dark,#7fe0fa);--scp-ramp-tip:var(--garage-ramp-tip-dark,#d6f7ff);
+  --scp-part-2:#14ab8d;--scp-part-3:#9e4f98;--scp-part-2-deep:#0d5a4f;--scp-part-2-low:#10826f;--scp-part-2-high:#9be07a;--scp-part-2-tip:#e6fbb5;--scp-part-3-deep:#4a1f55;--scp-part-3-low:#743a77;--scp-part-3-high:#e08ad0;--scp-part-3-tip:#ffd6f3;
 }
 @media (forced-colors:active){
-.scp{--garage-tip-note:1!important}
-.scp,.scp-theme{--scp-grid:GrayText!important;--scp-axis:CanvasText!important;--scp-dot:CanvasText!important;--scp-highlight:Highlight!important;--scp-over:LinkText!important;--scp-trend:CanvasText!important;--scp-limit:CanvasText!important;--scp-crosshair:CanvasText!important;--scp-surface:Canvas!important;--scp-text:CanvasText!important;--scp-text-muted:CanvasText!important;--scp-text-strong:CanvasText!important;--scp-tip-bg:Canvas!important;--scp-tip-text:CanvasText!important;--scp-tip-border:CanvasText!important}
+.scp{--garage-tip-note:1!important;--garage-dim:1!important}
+.scp .scp-grain{display:none}
+.scp,.scp-theme{--scp-ramp-deep:Highlight!important;--scp-ramp-low:Highlight!important;--scp-ramp-high:Highlight!important;--scp-ramp-tip:Highlight!important;--scp-part-2:CanvasText!important;--scp-part-2-deep:CanvasText!important;--scp-part-2-low:CanvasText!important;--scp-part-2-high:CanvasText!important;--scp-part-2-tip:CanvasText!important;--scp-part-3:LinkText!important;--scp-part-3-deep:LinkText!important;--scp-part-3-low:LinkText!important;--scp-part-3-high:LinkText!important;--scp-part-3-tip:LinkText!important;--scp-grid:GrayText!important;--scp-axis:CanvasText!important;--scp-dot:CanvasText!important;--scp-highlight:Highlight!important;--scp-over:LinkText!important;--scp-trend:CanvasText!important;--scp-limit:CanvasText!important;--scp-crosshair:CanvasText!important;--scp-surface:Canvas!important;--scp-text:CanvasText!important;--scp-text-muted:CanvasText!important;--scp-text-strong:CanvasText!important;--scp-tip-bg:Canvas!important;--scp-tip-text:CanvasText!important;--scp-tip-border:CanvasText!important}
 .scp{forced-color-adjust:none}
 .scp .scp-pill rect{stroke:CanvasText}
 }

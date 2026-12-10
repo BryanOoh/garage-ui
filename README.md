@@ -5,11 +5,11 @@
 </p>
 
 <p align="center">
-  <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-18181b?style=flat-square"></a>
+  <a href="LICENSE"><img alt="MIT + Commons Clause license" src="https://img.shields.io/badge/license-MIT%20%2B%20Commons%20Clause-18181b?style=flat-square"></a>
   <img alt="0 dependencies" src="https://img.shields.io/badge/dependencies-0-18181b?style=flat-square">
   <img alt="1 file per component" src="https://img.shields.io/badge/1%20file-per%20component-18181b?style=flat-square">
   <a href="#install"><img alt="shadcn registry" src="https://img.shields.io/badge/shadcn-registry-18181b?style=flat-square"></a>
-  <a href="#components"><img alt="13 components" src="https://img.shields.io/badge/components-13-2563eb?style=flat-square"></a>
+  <a href="#components"><img alt="19 components" src="https://img.shields.io/badge/components-19-2563eb?style=flat-square"></a>
 </p>
 
 <p align="center">
@@ -108,6 +108,16 @@ Everything on this page runs on mock data.
 <sub>Where an amount went, step by step, with every node named with its value and only the part past a limit in red.</sub>
 </td>
 <td width="50%" valign="top">
+<a href="https://ui.bryangarage.dev/components/funnel"><picture>
+<source media="(prefers-color-scheme: dark)" srcset=".github/assets/showcase/funnel-dark.gif">
+<img alt="Funnel: where people drop off on the way from a mock recipe app's first visit to paying, one shape that narrows step by step with each step's share and reason under it, the whole shape in the accent, the biggest drop named in bold, and a share dragged to show what fixing it is worth, shown in its solid, dither and glow looks" src=".github/assets/showcase/funnel.gif" width="100%">
+</picture></a>
+<br><a href="https://ui.bryangarage.dev/components/funnel"><b>Funnel</b></a><br>
+<sub>Where people drop off, step by step: one shape that narrows, each step's share and reason under it, the biggest drop in blue, and a share to drag to see what fixing it is worth.</sub>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
 <a href="https://ui.bryangarage.dev/components/donut-chart"><picture>
 <source media="(prefers-color-scheme: dark)" srcset=".github/assets/showcase/donut-chart-dark.gif">
 <img alt="Donut chart: a mock app's paying subscribers by plan, five slices each named with its share, the Annual plan in the accent and the smallest plans folded into Other, shown in its solid and dither looks" src=".github/assets/showcase/donut-chart.gif" width="100%">
@@ -115,8 +125,6 @@ Everything on this page runs on mock data.
 <br><a href="https://ui.bryangarage.dev/components/donut-chart"><b>Donut chart</b></a><br>
 <sub>What share each part has of one whole: five slices at most, every slice named with its share, the one asked about in blue.</sub>
 </td>
-</tr>
-<tr>
 <td width="50%" valign="top">
 <a href="https://ui.bryangarage.dev/components/scatter-plot"><picture>
 <source media="(prefers-color-scheme: dark)" srcset=".github/assets/showcase/scatter-plot-dark.gif">
@@ -125,6 +133,8 @@ Everything on this page runs on mock data.
 <br><a href="https://ui.bryangarage.dev/components/scatter-plot"><b>Scatter plot</b></a><br>
 <sub>Two numbers per point to show whether they go together, with the points the question names labelled in the accent and an optional trend line that says how strong the link is.</sub>
 </td>
+</tr>
+<tr>
 <td width="50%" valign="top">
 <a href="https://ui.bryangarage.dev/components/column-chart"><picture>
 <source media="(prefers-color-scheme: dark)" srcset=".github/assets/showcase/column-chart-dark.gif">
@@ -133,8 +143,6 @@ Everything on this page runs on mock data.
 <br><a href="https://ui.bryangarage.dev/components/column-chart"><b>Column chart</b></a><br>
 <sub>Vertical bars, one per period, oldest first, with an accent for the period you asked about and a limit that turns the part past it red.</sub>
 </td>
-</tr>
-<tr>
 <td width="50%" valign="top">
 <a href="https://ui.bryangarage.dev/components/prompt-input"><picture>
 <source media="(prefers-color-scheme: dark)" srcset=".github/assets/showcase/prompt-input-dark.gif">
@@ -143,6 +151,8 @@ Everything on this page runs on mock data.
 <br><a href="https://ui.bryangarage.dev/components/prompt-input"><b>Prompt input</b></a><br>
 <sub>Where a person writes to an assistant: it grows with the text, sends on Enter, and its one button turns into Stop while the answer comes in.</sub>
 </td>
+</tr>
+<tr>
 <td width="50%" valign="top">
 <a href="https://ui.bryangarage.dev/components/message"><picture>
 <source media="(prefers-color-scheme: dark)" srcset=".github/assets/showcase/message-dark.gif">
@@ -151,8 +161,6 @@ Everything on this page runs on mock data.
 <br><a href="https://ui.bryangarage.dev/components/message"><b>Message</b></a><br>
 <sub>A user or assistant chat message with light formatting, code blocks with Copy, room for a chart inside the answer, and text that streams in without jumping.</sub>
 </td>
-</tr>
-<tr>
 <td width="50%" valign="top">
 <a href="https://ui.bryangarage.dev/components/thinking-state"><picture>
 <source media="(prefers-color-scheme: dark)" srcset=".github/assets/showcase/thinking-state-dark.gif">
@@ -161,8 +169,53 @@ Everything on this page runs on mock data.
 <br><a href="https://ui.bryangarage.dev/components/thinking-state"><b>Thinking state</b></a><br>
 <sub>The step an agent is on and how long it has run, folded to one line when it is done, with every step a click away.</sub>
 </td>
+</tr>
+<tr>
 <td width="50%" valign="top">
+<a href="https://ui.bryangarage.dev/components/feedback"><picture>
+<source media="(prefers-color-scheme: dark)" srcset=".github/assets/showcase/feedback-dark.gif">
+<img alt="Feedback: the row under an assistant answer to copy it, rate it up or down and ask again, with a short card after a thumbs down that asks what was off, on mock data" src=".github/assets/showcase/feedback.gif" width="100%">
+</picture></a>
+<br><a href="https://ui.bryangarage.dev/components/feedback"><b>Feedback</b></a><br>
+<sub>The row under an answer: Copy, a thumb up or down, and Try again, with a short card that asks what was off after a thumbs down.</sub>
 </td>
+<td width="50%" valign="top">
+<a href="https://ui.bryangarage.dev/components/attachment"><picture>
+<source media="(prefers-color-scheme: dark)" srcset=".github/assets/showcase/attachment-dark.gif">
+<img alt="Attachment: three files dropped on a prompt input fly out of a fan of cards into a row of chips, each with a line along its foot as a mock upload; one fails and shows Retry" src=".github/assets/showcase/attachment.gif" width="100%">
+</picture></a>
+<br><a href="https://ui.bryangarage.dev/components/attachment"><b>Attachment</b></a><br>
+<sub>Files dropped on the field or picked from +, as chips with a line along their foot while they upload, Retry for one that failed and +N for the rest.</sub>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<a href="https://ui.bryangarage.dev/components/suggestions"><picture>
+<source media="(prefers-color-scheme: dark)" srcset=".github/assets/showcase/suggestions-dark.gif">
+<img alt="Suggestions: follow-up prompts under an answer, each with a small drawing of the chart it leads to; picking one sends it and the answer comes back with that chart, on mock household spending" src=".github/assets/showcase/suggestions.gif" width="100%">
+</picture></a>
+<br><a href="https://ui.bryangarage.dev/components/suggestions"><b>Suggestions</b></a><br>
+<sub>Follow-up prompts as chips, cards or a list, each with a small drawing of the chart it leads to.</sub>
+</td>
+<td width="50%" valign="top">
+<a href="https://ui.bryangarage.dev/components/eval-scorecard"><picture>
+<source media="(prefers-color-scheme: dark)" srcset=".github/assets/showcase/eval-scorecard-dark.gif">
+<img alt="Eval scorecard: one eval run of a mock refund agent against its last version, the pass rate in a sentence, each metric as a bar, left when worse and right when better, and the cases that broke, with only what got worse in red" src=".github/assets/showcase/eval-scorecard.gif" width="100%">
+</picture></a>
+<br><a href="https://ui.bryangarage.dev/components/eval-scorecard"><b>Eval scorecard</b></a><br>
+<sub>One eval run against the last version: the pass rate in a sentence, each metric as a bar, left when worse and right when better, and the cases that broke, with only what got worse in red.</sub>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<a href="https://ui.bryangarage.dev/components/spend-breakdown"><picture>
+<source media="(prefers-color-scheme: dark)" srcset=".github/assets/showcase/spend-breakdown-dark.gif">
+<img alt="Spend breakdown: what one agent run cost, a bar per step split by model, each step starting where the last one ended, against a budget tick on every row, with what is spent past it in red, on mock data" src=".github/assets/showcase/spend-breakdown.gif" width="100%">
+</picture></a>
+<br><a href="https://ui.bryangarage.dev/components/spend-breakdown"><b>Spend breakdown</b></a><br>
+<sub>What one agent run cost, a bar per step split by model, each step starting where the last one ended, against a budget whose tick runs down every row.</sub>
+</td>
+<td width="50%" valign="top"></td>
 </tr>
 </table>
 
@@ -195,26 +248,18 @@ the whole install, and every line is yours to edit.
 ### With the shadcn CLI
 
 ```bash
-npx shadcn@latest add https://ui.bryangarage.dev/r/bar-chart.json
+npx shadcn@latest add @garage/bar-chart
 ```
 
-Swap `bar-chart` for any name under [Components](#components). pnpm, yarn and bun
-work too (`pnpm dlx`, `yarn dlx`, `bunx`). To use short names, add the registry
-once to `components.json`:
-
-```json
-{
-  "registries": {
-    "@garage": "https://ui.bryangarage.dev/r/{name}.json"
-  }
-}
-```
-
-Then run `npx shadcn@latest add @garage/bar-chart`.
+Swap `bar-chart` for any name under [Components](#components), or list them all
+with `npx shadcn@latest search @garage`. pnpm, yarn and bun work too
+(`pnpm dlx`, `yarn dlx`, `bunx`). Garage UI is in the shadcn registry index, so
+`@garage` needs no setup. The full address works as well:
+`npx shadcn@latest add https://ui.bryangarage.dev/r/bar-chart.json`.
 
 No `components.json` yet? Without one, the CLI offers to run `shadcn init`, which
 installs packages and rewrites your global CSS. Add this file at the project root
-first, and `add` writes only the chart:
+first, and `add` writes only the component:
 
 ```json
 {
@@ -308,15 +353,17 @@ Loading it is optional: without it, every component draws exactly the same.
 
 ## Components
 
-All 13 components, grouped the same way as on the site. Each name links to
+All 19 components, grouped the same way as on the site. Each name links to
 its live page; the source is `components/<group>/<name>.tsx`.
 
 | Group | Components | Source |
 | --- | --- | --- |
-| **Data** (10) | [Box plot with limits](https://ui.bryangarage.dev/components/box-plot-with-limits) · [Grouped box plot](https://ui.bryangarage.dev/components/grouped-box-plot) · [Sparkline](https://ui.bryangarage.dev/components/sparkline) · [Bar chart](https://ui.bryangarage.dev/components/bar-chart) · [Stacked bar chart](https://ui.bryangarage.dev/components/stacked-bar-chart) · [Line chart](https://ui.bryangarage.dev/components/line-chart) · [Sankey](https://ui.bryangarage.dev/components/sankey) · [Donut chart](https://ui.bryangarage.dev/components/donut-chart) · [Scatter plot](https://ui.bryangarage.dev/components/scatter-plot) · [Column chart](https://ui.bryangarage.dev/components/column-chart) | [`data/`](components/data) |
-| **Chat** (2) | [Prompt input](https://ui.bryangarage.dev/components/prompt-input) · [Message](https://ui.bryangarage.dev/components/message) | [`chat/`](components/chat) |
-| **Agents** (1) | [Thinking state](https://ui.bryangarage.dev/components/thinking-state) | [`agents/`](components/agents) |
+| **Data** (11) | [Box plot with limits](https://ui.bryangarage.dev/components/box-plot-with-limits) · [Grouped box plot](https://ui.bryangarage.dev/components/grouped-box-plot) · [Sparkline](https://ui.bryangarage.dev/components/sparkline) · [Bar chart](https://ui.bryangarage.dev/components/bar-chart) · [Stacked bar chart](https://ui.bryangarage.dev/components/stacked-bar-chart) · [Line chart](https://ui.bryangarage.dev/components/line-chart) · [Sankey](https://ui.bryangarage.dev/components/sankey) · [Funnel](https://ui.bryangarage.dev/components/funnel) · [Donut chart](https://ui.bryangarage.dev/components/donut-chart) · [Scatter plot](https://ui.bryangarage.dev/components/scatter-plot) · [Column chart](https://ui.bryangarage.dev/components/column-chart) | [`data/`](components/data) |
+| **Chat** (5) | [Prompt input](https://ui.bryangarage.dev/components/prompt-input) · [Message](https://ui.bryangarage.dev/components/message) · [Feedback](https://ui.bryangarage.dev/components/feedback) · [Attachment](https://ui.bryangarage.dev/components/attachment) · [Suggestions](https://ui.bryangarage.dev/components/suggestions) | [`chat/`](components/chat) |
+| **Agents** (3) | [Thinking state](https://ui.bryangarage.dev/components/thinking-state) · [Eval scorecard](https://ui.bryangarage.dev/components/eval-scorecard) · [Spend breakdown](https://ui.bryangarage.dev/components/spend-breakdown) | [`agents/`](components/agents) |
 
 ## Licence
 
-MIT. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
+MIT with the [Commons Clause](https://commonsclause.com): use the components in anything you make, including client work and products you sell, but do not sell the components themselves, on their own or as a kit, library or template. See [LICENSE](LICENSE).
+
+What is not covered, as written in [NOTICE](NOTICE): the site at ui.bryangarage.dev, the name "Garage UI" and its mark, and the site's fonts. Copies taken while Garage UI was MIT alone stay MIT.

@@ -1,1 +1,50 @@
-Garage UI is MIT licensed (see LICENSE). There are no exceptions.
+Garage UI
+
+Use the components in anything you make. Do not resell them. The site
+around them is not part of the licence.
+
+Components: MIT with the Commons Clause
+
+Every file in this repository is licensed under the MIT License with the
+Commons Clause condition (see LICENSE). LICENSE is the text that counts;
+this is what it means in practice.
+
+You may
+Use, copy and change the components in apps, websites, products, client
+work and internal tools, personal or commercial, and sell what you build
+with them. You do not need to credit Garage UI on your interface.
+
+You may not
+Sell the components themselves: on their own, or as a UI kit, component
+library, template, theme, starter or snippet collection, or as a paid
+service whose value comes mainly from them. Giving them away under these
+same terms is fine.
+
+You must
+Keep the licence line at the top of a component file, and this licence
+with substantial copies of the source.
+
+Earlier copies
+Copies taken while Garage UI was MIT alone, before the Commons Clause was
+added, stay MIT for whoever took them.
+
+What is not
+
+The site
+ui.bryangarage.dev, its pages, words, layout and the code that runs them,
+is not in this repository and is not covered by the licence.
+(c) 2026 Bryan Oh, all rights reserved.
+
+The name and the mark
+"Garage UI" and its mark are not licensed. Use the components anywhere, but
+do not use the name or the mark to say your project is Garage UI or is made
+by Bryan Oh.
+
+Fonts
+The components ship no fonts; they use yours. The site's typefaces
+(Schibsted Grotesk, Fragment Mono, Geist) keep their own licences and are
+not part of Garage UI.
+
+Other people's things
+The components have no dependencies. React, which they run on, keeps its
+own licence.

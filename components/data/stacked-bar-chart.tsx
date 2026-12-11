@@ -889,7 +889,7 @@ i.sbc-band{position:absolute;top:0;bottom:0;inset-inline-start:0;border-start-en
 .sbc-tip.sbc-tip-below{bottom:auto;top:calc(100% + var(--garage-tip-offset,12px))}
 .sbc-tip small{font-size:12px;opacity:var(--garage-tip-note,.6);white-space:normal}
 .sbc-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-:where(.sbc-dark .sbc,.sbc.sbc-dark,.sbc-dark .sbc-theme,.sbc-theme.sbc-dark,.dark .sbc,.dark .sbc-theme){
+:where(.sbc-dark .sbc,.sbc.sbc-dark,.sbc-dark .sbc-theme,.sbc-theme.sbc-dark,.dark .sbc,.dark .sbc-theme,.sbc.sbc-glow){
   --sbc-bloom:.85;
   --sbc-part-1:var(--garage-accent-dark,#4f8ff7);--sbc-part-2:#14ab8d;--sbc-part-3:#9e4f98;--sbc-other:#4e535c;
   --sbc-part-2-deep:#0d5a4f;--sbc-part-2-low:#10826f;--sbc-part-2-high:#9be07a;--sbc-part-2-tip:#e6fbb5;--sbc-part-3-deep:#4a1f55;--sbc-part-3-low:#743a77;--sbc-part-3-high:#e08ad0;--sbc-part-3-tip:#ffd6f3;
@@ -897,6 +897,8 @@ i.sbc-band{position:absolute;top:0;bottom:0;inset-inline-start:0;border-start-en
   --sbc-glow-low:var(--garage-glow-low-dark,#3536a8);--sbc-glow-mid:var(--garage-glow-mid-dark,#6d86f6);--sbc-glow-high:var(--garage-glow-high-dark,#67d4f0);--sbc-glow-hot:var(--garage-glow-hot-dark,#eaf6ff);--sbc-glow-base:.28;--sbc-glow-floor:.5;--sbc-glow-violet-floor:.62;--sbc-glow-track:.26;
   --sbc-text:var(--garage-text-dark,#d1d5db);--sbc-text-muted:var(--garage-text-muted-dark,#9ca3af);--sbc-text-strong:var(--garage-text-strong-dark,#f9fafb);--sbc-tip-bg:var(--garage-tip-bg-dark,#232428);--sbc-tip-text:var(--garage-tip-text-dark,#f3f4f6);--sbc-tip-border:var(--garage-tip-border-dark,rgba(255,255,255,.08));
 }
+/* glow is light on dark: on a light page it takes the dark values and paints its own dark panel */
+.sbc.sbc-glow:not(.dark *,.sbc-dark *,.sbc-dark){padding:var(--garage-panel-padding,16px);border-radius:var(--garage-radius,8px);background:var(--sbc-surface)}
 @media (forced-colors:active){
 .sbc{--garage-dim:1!important;--garage-tip-note:1!important}
 .sbc,.sbc-theme{--sbc-part-1:Highlight!important;--sbc-part-2:CanvasText!important;--sbc-part-3:LinkText!important;--sbc-other:GrayText!important;--sbc-part-2-deep:CanvasText!important;--sbc-part-2-low:CanvasText!important;--sbc-part-2-high:CanvasText!important;--sbc-part-2-tip:CanvasText!important;--sbc-part-3-deep:LinkText!important;--sbc-part-3-low:LinkText!important;--sbc-part-3-high:LinkText!important;--sbc-part-3-tip:LinkText!important;--sbc-ramp-deep:Highlight!important;--sbc-ramp-low:Highlight!important;--sbc-ramp-high:Highlight!important;--sbc-ramp-tip:Highlight!important;--sbc-sheen-deep:Highlight!important;--sbc-band-lit:Highlight!important;--sbc-band-dither:Highlight!important;--sbc-band-glow:Highlight!important;--sbc-sheen-high:Highlight!important;--sbc-sheen-tip:Highlight!important;--sbc-glow-low:Highlight!important;--sbc-glow-mid:Highlight!important;--sbc-glow-high:Highlight!important;--sbc-glow-hot:Highlight!important;--sbc-text:CanvasText!important;--sbc-text-muted:CanvasText!important;--sbc-text-strong:CanvasText!important;--sbc-tip-bg:Canvas!important;--sbc-tip-text:CanvasText!important;--sbc-tip-border:CanvasText!important}

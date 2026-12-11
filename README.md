@@ -9,7 +9,7 @@
   <img alt="0 dependencies" src="https://img.shields.io/badge/dependencies-0-18181b?style=flat-square">
   <img alt="1 file per component" src="https://img.shields.io/badge/1%20file-per%20component-18181b?style=flat-square">
   <a href="#install"><img alt="shadcn registry" src="https://img.shields.io/badge/shadcn-registry-18181b?style=flat-square"></a>
-  <a href="#components"><img alt="19 components" src="https://img.shields.io/badge/components-19-2563eb?style=flat-square"></a>
+  <a href="#components"><img alt="20 components" src="https://img.shields.io/badge/components-20-2563eb?style=flat-square"></a>
 </p>
 
 <p align="center">
@@ -218,7 +218,14 @@ Everything on this page runs on mock data.
 <br><a href="https://ui.bryangarage.dev/components/spend-breakdown"><b>Spend breakdown</b></a><br>
 <sub>What one agent run cost, a bar per step split by model, each step starting where the last one ended, against a budget whose tick runs down every row.</sub>
 </td>
-<td width="50%" valign="top"></td>
+<td width="50%" valign="top">
+<a href="https://ui.bryangarage.dev/components/agent-map"><picture>
+<source media="(prefers-color-scheme: dark)" srcset=".github/assets/showcase/agent-map-dark.gif">
+<img alt="Agent map: a mock team of agents comes in, the lead, its agents and their tools; the one that waits for a person asks its question over the map, with the button that answers it" src=".github/assets/showcase/agent-map.gif" width="100%">
+</picture></a>
+<br><a href="https://ui.bryangarage.dev/components/agent-map"><b>Agent map</b></a><br>
+<sub>Who calls whom in a team of agents: what waits for you asked first, then each agent with its status, time and calls.</sub>
+</td>
 </tr>
 </table>
 
@@ -357,14 +364,14 @@ Loading it is optional: without it, every component draws exactly the same.
 
 ## Components
 
-All 19 components, grouped the same way as on the site. Each name links to
+All 20 components, grouped the same way as on the site. Each name links to
 its live page; the source is `components/<group>/<name>.tsx`.
 
 | Group | Components | Source |
 | --- | --- | --- |
 | **Data** (11) | [Box plot with limits](https://ui.bryangarage.dev/components/box-plot-with-limits) · [Grouped box plot](https://ui.bryangarage.dev/components/grouped-box-plot) · [Sparkline](https://ui.bryangarage.dev/components/sparkline) · [Bar chart](https://ui.bryangarage.dev/components/bar-chart) · [Stacked bar chart](https://ui.bryangarage.dev/components/stacked-bar-chart) · [Line chart](https://ui.bryangarage.dev/components/line-chart) · [Sankey](https://ui.bryangarage.dev/components/sankey) · [Funnel](https://ui.bryangarage.dev/components/funnel) · [Donut chart](https://ui.bryangarage.dev/components/donut-chart) · [Scatter plot](https://ui.bryangarage.dev/components/scatter-plot) · [Column chart](https://ui.bryangarage.dev/components/column-chart) | [`data/`](components/data) |
 | **Chat** (5) | [Prompt input](https://ui.bryangarage.dev/components/prompt-input) · [Message](https://ui.bryangarage.dev/components/message) · [Feedback](https://ui.bryangarage.dev/components/feedback) · [Attachment](https://ui.bryangarage.dev/components/attachment) · [Suggestions](https://ui.bryangarage.dev/components/suggestions) | [`chat/`](components/chat) |
-| **Agents** (3) | [Thinking state](https://ui.bryangarage.dev/components/thinking-state) · [Eval scorecard](https://ui.bryangarage.dev/components/eval-scorecard) · [Spend breakdown](https://ui.bryangarage.dev/components/spend-breakdown) | [`agents/`](components/agents) |
+| **Agents** (4) | [Thinking state](https://ui.bryangarage.dev/components/thinking-state) · [Eval scorecard](https://ui.bryangarage.dev/components/eval-scorecard) · [Spend breakdown](https://ui.bryangarage.dev/components/spend-breakdown) · [Agent map](https://ui.bryangarage.dev/components/agent-map) | [`agents/`](components/agents) |
 
 ## Licence
 

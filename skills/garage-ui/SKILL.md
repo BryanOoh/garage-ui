@@ -35,6 +35,7 @@ what they mean. Each chart is one `.tsx` file, React only, with zero dependencie
    | Not a chart: what an agent is doing while it works, then what it did | `thinking-state` |
    | Not a chart: whether an eval run got better or worse than the last version, and which cases broke | `eval-scorecard` |
    | What one agent run cost, step by step and by model, against a budget | `spend-breakdown` |
+   | Not a chart: who calls whom in a team of agents and tools, and which one waits for a person | `agent-map` |
 
 3. Each chart's entry in llms-full.txt also says when to pick something else. If nothing fits, say so and answer
    with a table. Do not force a chart.

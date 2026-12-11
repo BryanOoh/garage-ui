@@ -833,7 +833,7 @@ export function BarChart({ data = NONE, highlight, limit, onLimitChange, sort = 
     return n > 1 ? `${b.label}#${n}` : b.label;
   });
 
-  const cls = ["bch", fx ? "bch-fx-on" : "", ph === "wait" ? "bch-wait" : ph === "play" ? "bch-play" : "", loading ? "bch-loading" : "", className ?? ""].filter(Boolean).join(" ");
+  const cls = ["bch", fx === "glow" ? "bch-glow" : "", fx ? "bch-fx-on" : "", ph === "wait" ? "bch-wait" : ph === "play" ? "bch-play" : "", loading ? "bch-loading" : "", className ?? ""].filter(Boolean).join(" ");
   // the limit word sits centred on its tick, or inside the chart near an edge
   const anchor = lim < 15 ? " bch-at-start" : lim > 85 ? " bch-at-end" : "";
 
@@ -1065,13 +1065,15 @@ ${loadCss("bch", "x", "bar")}
 .bch-tip small{font-size:12px;opacity:var(--garage-tip-note,.6);white-space:normal}
 .bch-tip small.bch-tip-over{opacity:1}
 .bch-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-:where(.bch-dark .bch,.bch.bch-dark,.bch-dark .bch-theme,.bch-theme.bch-dark,.dark .bch,.dark .bch-theme){
+:where(.bch-dark .bch,.bch.bch-dark,.bch-dark .bch-theme,.bch-theme.bch-dark,.dark .bch,.dark .bch-theme,.bch.bch-glow){
   --bch-bar:var(--garage-gray-dark,#6b7280);--bch-highlight:var(--garage-accent-dark,#4f8ff7);--bch-over:var(--garage-over-dark,#ef4444);--bch-limit:var(--garage-text-dark,#d1d5db);
   --bch-text:var(--garage-text-dark,#d1d5db);--bch-text-muted:var(--garage-text-muted-dark,#9ca3af);--bch-text-strong:var(--garage-text-strong-dark,#f9fafb);--bch-surface:var(--garage-surface-dark,#1a1b1e);--bch-tip-bg:var(--garage-tip-bg-dark,#232428);--bch-tip-text:var(--garage-tip-text-dark,#f3f4f6);--bch-tip-border:var(--garage-tip-border-dark,rgba(255,255,255,.08));
   --bch-glow-low:var(--garage-glow-low-dark,#3536a8);--bch-glow-mid:var(--garage-glow-mid-dark,#6d86f6);--bch-glow-high:var(--garage-glow-high-dark,#67d4f0);--bch-glow-spark:var(--garage-glow-spark-dark,#f08bd0);--bch-glow-violet:var(--garage-glow-violet-dark,#8b7cf6);--bch-glow-hot:var(--garage-glow-hot-dark,#eaf6ff);--bch-glow-flare:var(--garage-glow-flare-dark,#ffd0d0);--bch-glow-base:.28;--bch-glow-floor:.5;--bch-glow-violet-floor:.62;--bch-glow-track:.26;--bch-bloom:.85;
   --bch-ramp-deep:var(--garage-ramp-deep-dark,#3d46c2);--bch-ramp-low:var(--garage-ramp-low-dark,#4a5fe6);--bch-ramp-high:var(--garage-ramp-high-dark,#7fe0fa);--bch-ramp-tip:var(--garage-ramp-tip-dark,#d6f7ff);
   --bch-over-deep:var(--garage-over-deep-dark,#a31919);--bch-over-warm:var(--garage-over-warm-dark,#f8572f);--bch-over-high:var(--garage-over-high-dark,#ffab5c);--bch-over-tip:var(--garage-over-tip-dark,#ffcf8a);--bch-deep-bands:1.3;--bch-band-lit:#e6fbff;--bch-band-dither:#e6fbff;--bch-band-glow:#d6f7ff;--bch-band-over:#ffe3b0;--bch-cap-hot:#ffffff;--bch-lift:1.28;--bch-lift-glow:1.5;--bch-lift-lit:1.12;--bch-lift-sat:1.1;--bch-sheen-deep:#2b318f;--bch-sheen-high:#7fe0fa;--bch-sheen-tip:#e6fbff;--bch-over-sheen-deep:#7a1414;--bch-over-sheen-high:#ff9a3c;--bch-over-sheen-tip:#ffe3b0;
 }
+/* glow is light on dark: on a light page it takes the dark values and paints its own dark panel */
+.bch.bch-glow:not(.dark *,.bch-dark *,.bch-dark){padding:var(--garage-panel-padding,16px);border-radius:var(--garage-radius,8px);background:var(--bch-surface)}
 @media (forced-colors:active){
 .bch{--garage-dim:1!important;--garage-tip-note:1!important}
 .bch,.bch-theme{--bch-bar:CanvasText!important;--bch-highlight:Highlight!important;--bch-over:LinkText!important;--bch-limit:CanvasText!important;--bch-text:CanvasText!important;--bch-text-muted:CanvasText!important;--bch-text-strong:CanvasText!important;--bch-surface:Canvas!important;--bch-tip-bg:Canvas!important;--bch-tip-text:CanvasText!important;--bch-tip-border:CanvasText!important;--bch-glow-low:Highlight!important;--bch-glow-mid:Highlight!important;--bch-glow-high:Highlight!important;--bch-glow-spark:Highlight!important;--bch-glow-violet:Highlight!important;--bch-glow-hot:Highlight!important;--bch-glow-flare:LinkText!important;--bch-ramp-deep:Highlight!important;--bch-ramp-low:Highlight!important;--bch-ramp-high:Highlight!important;--bch-ramp-tip:Highlight!important;--bch-sheen-deep:Highlight!important;--bch-sheen-high:Highlight!important;--bch-sheen-tip:Highlight!important;--bch-over-sheen-deep:LinkText!important;--bch-over-sheen-high:LinkText!important;--bch-over-sheen-tip:LinkText!important;--bch-over-deep:LinkText!important;--bch-over-warm:LinkText!important;--bch-over-high:LinkText!important;--bch-over-tip:LinkText!important;--bch-band-lit:Highlight!important;--bch-band-dither:Highlight!important;--bch-band-glow:Highlight!important;--bch-band-over:LinkText!important;--bch-cap-hot:CanvasText!important}

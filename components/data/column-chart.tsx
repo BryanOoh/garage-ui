@@ -861,7 +861,7 @@ export function ColumnChart({ data = NONE, highlight, limit, format, labels, hei
     setActive(clamp(Math.floor((x - lay.L) / lay.slot), 0, n - 1));
   };
 
-  const cls = ["cch", fx ? "cch-fx-on" : "", ph === "wait" ? "cch-wait" : ph === "play" ? "cch-play" : "", loading ? "cch-loading" : "", className ?? ""].filter(Boolean).join(" ");
+  const cls = ["cch", fx === "glow" ? "cch-glow" : "", fx ? "cch-fx-on" : "", ph === "wait" ? "cch-wait" : ph === "play" ? "cch-play" : "", loading ? "cch-loading" : "", className ?? ""].filter(Boolean).join(" ");
   const tipX = lay && cur != null ? lay.L + lay.slot * (cur + 0.5) : 0;
   // beside the column, on the side with more room; where neither side has room it slides inward, never out of the chart
   const room = lay ? lay.slot / 2 + offset : 0;
@@ -1070,7 +1070,7 @@ ${bandCss("cch", "y", 34, "grow")}
 .cch-tip small{font-size:12px;opacity:var(--garage-tip-note,.6);white-space:normal}
 .cch-tip small.cch-tip-over{opacity:1}
 .cch-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-:where(.cch-dark .cch,.cch.cch-dark,.cch-dark .cch-theme,.cch-theme.cch-dark,.dark .cch,.dark .cch-theme){
+:where(.cch-dark .cch,.cch.cch-dark,.cch-dark .cch-theme,.cch-theme.cch-dark,.dark .cch,.dark .cch-theme,.cch.cch-glow){
   --cch-column:var(--garage-gray-dark,#6b7280);--cch-highlight:var(--garage-accent-dark,#4f8ff7);--cch-over:var(--garage-over-dark,#ef4444);--cch-limit:var(--garage-text-dark,#d1d5db);
   --cch-grid:var(--garage-grid-dark,#26282c);--cch-axis:var(--garage-axis-dark,#4b5058);--cch-surface:var(--garage-surface-dark,#1a1b1e);
   --cch-text:var(--garage-text-dark,#d1d5db);--cch-text-muted:var(--garage-text-muted-dark,#9ca3af);--cch-text-strong:var(--garage-text-strong-dark,#f9fafb);--cch-tip-bg:var(--garage-tip-bg-dark,#232428);--cch-tip-text:var(--garage-tip-text-dark,#f3f4f6);--cch-tip-border:var(--garage-tip-border-dark,rgba(255,255,255,.08));
@@ -1078,6 +1078,8 @@ ${bandCss("cch", "y", 34, "grow")}
   --cch-ramp-deep:var(--garage-ramp-deep-dark,#3d46c2);--cch-ramp-low:var(--garage-ramp-low-dark,#4a5fe6);--cch-ramp-high:var(--garage-ramp-high-dark,#7fe0fa);--cch-ramp-tip:var(--garage-ramp-tip-dark,#d6f7ff);
   --cch-over-deep:var(--garage-over-deep-dark,#a31919);--cch-over-warm:var(--garage-over-warm-dark,#f8572f);--cch-over-high:var(--garage-over-high-dark,#ffab5c);--cch-over-tip:var(--garage-over-tip-dark,#ffcf8a);--cch-deep-bands:1.3;--cch-band-lit:#e6fbff;--cch-band-dither:#e6fbff;--cch-band-glow:#d6f7ff;--cch-band-over:#ffe3b0;--cch-cap-hot:#ffffff;--cch-lift:1.28;--cch-lift-glow:1.5;--cch-lift-lit:1.12;--cch-lift-sat:1.1;--cch-sheen-deep:#2b318f;--cch-sheen-high:#7fe0fa;--cch-sheen-tip:#e6fbff;--cch-over-sheen-deep:#7a1414;--cch-over-sheen-high:#ff9a3c;--cch-over-sheen-tip:#ffe3b0;
 }
+/* glow is light on dark: on a light page it takes the dark values and paints its own dark panel */
+.cch.cch-glow:not(.dark *,.cch-dark *,.cch-dark){padding:var(--garage-panel-padding,16px);border-radius:var(--garage-radius,8px);background:var(--cch-surface)}
 @media (forced-colors:active){
 .cch{--garage-dim:1!important;--garage-tip-note:1!important}
 .cch,.cch-theme{--cch-column:CanvasText!important;--cch-highlight:Highlight!important;--cch-over:LinkText!important;--cch-limit:CanvasText!important;--cch-grid:GrayText!important;--cch-axis:CanvasText!important;--cch-surface:Canvas!important;--cch-text:CanvasText!important;--cch-text-muted:CanvasText!important;--cch-text-strong:CanvasText!important;--cch-tip-bg:Canvas!important;--cch-tip-text:CanvasText!important;--cch-tip-border:CanvasText!important;--cch-glow-low:Highlight!important;--cch-glow-mid:Highlight!important;--cch-glow-high:Highlight!important;--cch-glow-spark:Highlight!important;--cch-glow-violet:Highlight!important;--cch-glow-hot:Highlight!important;--cch-glow-flare:LinkText!important;--cch-ramp-deep:Highlight!important;--cch-ramp-low:Highlight!important;--cch-ramp-high:Highlight!important;--cch-ramp-tip:Highlight!important;--cch-sheen-deep:Highlight!important;--cch-sheen-high:Highlight!important;--cch-sheen-tip:Highlight!important;--cch-over-sheen-deep:LinkText!important;--cch-over-sheen-high:LinkText!important;--cch-over-sheen-tip:LinkText!important;--cch-over-deep:LinkText!important;--cch-over-warm:LinkText!important;--cch-over-high:LinkText!important;--cch-over-tip:LinkText!important;--cch-band-lit:Highlight!important;--cch-band-dither:Highlight!important;--cch-band-glow:Highlight!important;--cch-band-over:LinkText!important;--cch-cap-hot:CanvasText!important}

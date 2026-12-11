@@ -1192,7 +1192,7 @@ export function LineChart({ x, series, focus, limit, partialLast = false, events
   const covered = (tx: number, text: string) => pill != null && Math.abs(tx - pill.x) < (measure(text) + pill.w) / 2 + 4;
   const cell = (v: number | null, i: number) =>
     v == null ? t.noValue : `${f(v)}${isPast(v, target.limit) ? `, ${t.pastCell(target.limit!)}` : ""}${partialLast && i === n - 1 ? `, ${t.soFar}` : ""}`;
-  const cls = ["lnc", ph === "wait" && !still ? "lnc-wait" : "", ph === "play" && !still ? "lnc-play" : "", loading ? "lnc-loading" : "", className ?? ""].filter(Boolean).join(" ");
+  const cls = ["lnc", fx === "glow" ? "lnc-glow" : "", ph === "wait" && !still ? "lnc-wait" : "", ph === "play" && !still ? "lnc-play" : "", loading ? "lnc-loading" : "", className ?? ""].filter(Boolean).join(" ");
 
   return (
     <div ref={wrap} className={cls} style={{ height }} role="group" aria-label={label} aria-busy={loading || undefined} tabIndex={0} onKeyDown={(e) => { mouse.current = null; onKey(e); }}
@@ -1426,7 +1426,7 @@ svg.lnc-band{position:absolute;top:0;overflow:visible}
 .lnc-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .lnc .lnc-pill rect{fill:var(--lnc-text-strong)}
 .lnc .lnc-pill text{fill:var(--lnc-surface);font-weight:var(--garage-weight-strong,600)}
-:where(.lnc-dark .lnc,.lnc.lnc-dark,.lnc-dark .lnc-theme,.lnc-theme.lnc-dark,.dark .lnc,.dark .lnc-theme){
+:where(.lnc-dark .lnc,.lnc.lnc-dark,.lnc-dark .lnc-theme,.lnc-theme.lnc-dark,.dark .lnc,.dark .lnc-theme,.lnc.lnc-glow){
   --lnc-grid:var(--garage-grid-dark,#26282c);--lnc-axis:var(--garage-axis-dark,#4b5058);--lnc-line:var(--garage-gray-dark,#6b7280);--lnc-focus:var(--garage-accent-dark,#4f8ff7);
   --lnc-limit:var(--garage-text-dark,#d1d5db);--lnc-crosshair:#6b7280;--lnc-leader:#4b5058;--lnc-event:#4b5058;--lnc-surface:var(--garage-surface-dark,#1a1b1e);
   --lnc-text:var(--garage-text-dark,#d1d5db);--lnc-text-muted:var(--garage-text-muted-dark,#9ca3af);--lnc-text-strong:var(--garage-text-strong-dark,#f9fafb);
@@ -1434,6 +1434,8 @@ svg.lnc-band{position:absolute;top:0;overflow:visible}
   --lnc-glow-low:var(--garage-glow-low-dark,#3536a8);--lnc-glow-mid:var(--garage-glow-mid-dark,#6d86f6);--lnc-glow-high:var(--garage-glow-high-dark,#67d4f0);--lnc-glow-spark:var(--garage-glow-spark-dark,#f08bd0);--lnc-glow-violet:var(--garage-glow-violet-dark,#8b7cf6);--lnc-glow-hot:var(--garage-glow-hot-dark,#eaf6ff);--lnc-glow-flare:var(--garage-glow-flare-dark,#ffd0d0);--lnc-glow-base:.28;--lnc-glow-floor:.5;--lnc-glow-violet-floor:.62;--lnc-glow-track:.26;--lnc-bloom:.85;
   --lnc-ramp-deep:var(--garage-ramp-deep-dark,#3d46c2);--lnc-ramp-low:var(--garage-ramp-low-dark,#4a5fe6);--lnc-ramp-high:var(--garage-ramp-high-dark,#7fe0fa);--lnc-ramp-tip:var(--garage-ramp-tip-dark,#d6f7ff);--lnc-deep-bands:1.3;--lnc-band-lit:#e6fbff;--lnc-band-dither:#e6fbff;--lnc-band-glow:#d6f7ff;--lnc-band-line:#ffffff;--lnc-sheen-deep:#2b318f;--lnc-sheen-high:#7fe0fa;--lnc-sheen-tip:#e6fbff;
 }
+/* glow is light on dark: on a light page it takes the dark values and paints its own dark panel */
+.lnc.lnc-glow:not(.dark *,.lnc-dark *,.lnc-dark){padding:var(--garage-panel-padding,16px);border-radius:var(--garage-radius,8px);background:var(--lnc-surface)}
 @media (forced-colors:active){
 .lnc{--garage-tip-note:1!important}
 .lnc,.lnc-theme{--lnc-grid:GrayText!important;--lnc-axis:CanvasText!important;--lnc-line:CanvasText!important;--lnc-focus:Highlight!important;--lnc-limit:CanvasText!important;--lnc-crosshair:CanvasText!important;--lnc-leader:CanvasText!important;--lnc-event:CanvasText!important;--lnc-surface:Canvas!important;--lnc-text:CanvasText!important;--lnc-text-muted:CanvasText!important;--lnc-text-strong:CanvasText!important;--lnc-tip-bg:Canvas!important;--lnc-tip-text:CanvasText!important;--lnc-tip-border:CanvasText!important;--lnc-glow-low:Highlight!important;--lnc-glow-mid:Highlight!important;--lnc-glow-high:Highlight!important;--lnc-glow-spark:Highlight!important;--lnc-glow-violet:Highlight!important;--lnc-glow-hot:Highlight!important;--lnc-glow-flare:LinkText!important;--lnc-ramp-deep:Highlight!important;--lnc-ramp-low:Highlight!important;--lnc-ramp-high:Highlight!important;--lnc-ramp-tip:Highlight!important;--lnc-band-lit:Highlight!important;--lnc-band-dither:Highlight!important;--lnc-band-glow:Highlight!important;--lnc-band-line:CanvasText!important;--lnc-sheen-deep:Highlight!important;--lnc-sheen-high:Highlight!important;--lnc-sheen-tip:Highlight!important}

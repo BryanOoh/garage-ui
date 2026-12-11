@@ -181,14 +181,19 @@ const BANDS = [[0.14, 0.22, 70, "deep", 0.2, 0.06], [0.62, 0.2, 60, "high", 0.36
 /** Solid's ramp, the bar chart's: where each step of it sits along the shape. */
 const RAMP = [[0, "ramp-deep"], [0.4, "ramp-low"], [0.75, "highlight"], [0.95, "ramp-high"], [1, "ramp-tip"]] as const;
 const mix = (a: string, b: string, t: number) => (t <= 0 ? a : t >= 1 ? b : `color-mix(in oklab, ${a}, ${b} ${+(t * 100).toFixed(1)}%)`);
-/** Dither's ramp, the bar chart's: `ramp-low`, the accent and `ramp-high`, in eighths, as hard stops along the shape. */
+/** Where dither takes each step of the same ramp: the cyan pulled in to 85%, so the pale tip gets room, as on a bar. */
+const DITHER = [[0, "ramp-deep"], [0.35, "ramp-low"], [0.65, "highlight"], [0.85, "ramp-high"], [1, "ramp-tip"]] as const;
+/** Dither's ramp, the bar chart's: all five steps, in sixteenths, as hard stops along the shape. */
 export function ditherStops(): [number, string][] {
   const v = (n: string) => `var(--fnl-${n})`;
   const out: [number, string][] = [];
-  for (let k = 0; k <= 8; k++) {
-    const g = k / 8;
-    const c = g < 0.5 ? mix(v("ramp-low"), v("highlight"), g * 2) : mix(v("highlight"), v("ramp-high"), g * 2 - 1);
-    out.push([Math.max(0, (k - 0.5) / 8), c], [Math.min(1, (k + 0.5) / 8), c]);
+  for (let k = 0; k <= 16; k++) {
+    const g = k / 16;
+    let i = 0;
+    while (i < DITHER.length - 2 && g > DITHER[i + 1][0]) i++;
+    const [a, ca] = DITHER[i], [b, cb] = DITHER[i + 1];
+    const c = mix(v(ca), v(cb), (g - a) / (b - a));
+    out.push([Math.max(0, (k - 0.5) / 16), c], [Math.min(1, (k + 0.5) / 16), c]);
   }
   return out;
 }
@@ -557,7 +562,7 @@ export function Funnel({ data = NONE, highlight, whatIf: canMove = true, format,
         { lit: "", spark: "", violet: "", hot: "" },
       )
     : null;
-  // the shared ramp (the Ramp Rule): solid all five steps, dither the middle three in eighths; glow its own blues
+  // the shared ramp (the Ramp Rule): solid all five steps, dither all five in sixteenths; glow its own blues
   const stops: (readonly [number, string])[] = glow
     ? ([[0, "glow-low"], [0.55, "glow-mid"], [1, "glow-high"]] as const).map(([at, c]) => [at, `var(--fnl-${c})`])
     : dither

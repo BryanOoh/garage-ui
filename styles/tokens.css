@@ -31,7 +31,7 @@
   --garage-tip-text-dark: #f3f4f6;
   --garage-tip-border: rgba(17,24,39,.1);
   --garage-tip-border-dark: rgba(255,255,255,.08);
-  /* Used only by a chart drawn with visual="glow": the lit mark's ramp and its sparks. */
+  /* The glow ramp and its sparks: a chart drawn with visual="glow", the agent map's pulses, the prompt input's depth slider. */
   --garage-glow-low: #4a45d8;
   --garage-glow-low-dark: #3536a8;
   --garage-glow-mid: #5b5ef0;
@@ -68,16 +68,23 @@
   --garage-weight: 400;
   --garage-weight-strong: 600;
   --garage-leading-tip: 1.35;
+  --garage-leading-host: 1.5;
 
   /* Shape */
   --garage-radius: 8px;
   --garage-radius-tip: 12px;
   --garage-radius-mark: 4px;
+  --garage-radius-pill: 999px;
+  --garage-radius-field: 20px;
   --garage-radius-swatch: 2px;
   --garage-ring: 2px;
   --garage-ring-offset: 2px;
   --garage-swatch: 8px;
   --garage-bar: 16px;
+  --garage-control: 32px;
+  --garage-control-sm: 28px;
+  --garage-icon: 16px;
+  --garage-icon-sm: 12px;
 
   /* Stroke: lengths, write them with px */
   --garage-stroke-hair: 1px;

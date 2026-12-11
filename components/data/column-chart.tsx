@@ -145,8 +145,8 @@ export type CellPaint = {
   base: string; floor: string; violetFloor: string;
   /** Opacity of the dim track in a lit glow mark, and of the bloom behind its lit cells. */
   track: string; bloom: string;
-  /** Dither's ramps: `rampLow` to the accent (`lit`) to `rampHigh`, and past a limit `over` to `warm` to `overHigh`. Glow's red runs `overDeep` to `over` to `overHigh`. */
-  rampLow: string; rampHigh: string; warm: string; overDeep: string; overHigh: string;
+  /** Dither's ramps: `rampDeep`, `rampLow`, the accent (`lit`), `rampHigh` and `rampTip` at 0, 35, 65, 85 and 100%, and past a limit `over` to `warm` to `overHigh`. Glow's red runs `overDeep` to `over` to `overHigh`. */
+  rampDeep: string; rampLow: string; rampHigh: string; rampTip: string; warm: string; overDeep: string; overHigh: string;
   /** The entrance's run in dither and in glow, its bright head, and both past a limit. */
   run: string; runHot: string; glowRun: string; glowHot: string; overRun: string; overHot: string;
 };
@@ -184,17 +184,26 @@ export function Cells({ look, role, cells, size, at, paint, id, blur }: {
   type G = { k: number; n: number; g: number; spark: number; lit: boolean; cells: Cell[] };
   const groups = new Map<string, G>();
   for (const cell of cells) {
-    // gray steps its opacity finely; a lit cell's colour moves in tenths along the ramp; dither's ramp moves in eighths
+    // gray steps its opacity finely; a lit cell's colour moves in tenths along the ramp; dither's blue moves in sixteenths, red in eighths
     const k = !glow ? 1 : cell.lit ? Math.round(cell.k * 10) / 10 : Math.round(cell.k * 20) / 20;
     const n = Math.round(cell.n * 10) / 10;
-    const g = role !== "rest" && (!glow || role === "over") ? Math.round(cell.g * 8) / 8 : 0;
+    const q = !glow && role === "lit" ? 16 : 8;
+    const g = role !== "rest" && (!glow || role === "over") ? Math.round(cell.g * q) / q : 0;
     const key = `${k} ${n} ${g} ${cell.spark} ${cell.lit}`;
     const group = groups.get(key) ?? { k, n, g, spark: cell.spark, lit: cell.lit, cells: [] };
     group.cells.push(cell);
     groups.set(key, group);
   }
   const fill = (g: G) => {
-    if (!glow) return role === "rest" ? paint.rest : role === "over" ? (g.g < 0.5 ? mix(paint.over, paint.warm, g.g * 2) : mix(paint.warm, paint.overHigh, g.g * 2 - 1)) : g.g < 0.5 ? mix(paint.rampLow, paint.lit, g.g * 2) : mix(paint.lit, paint.rampHigh, g.g * 2 - 1);
+    if (!glow && role === "rest") return paint.rest;
+    if (!glow && role === "over") return g.g < 0.5 ? mix(paint.over, paint.warm, g.g * 2) : mix(paint.warm, paint.overHigh, g.g * 2 - 1);
+    if (!glow) {
+      // solid's five steps, with the cyan pulled in to 85% so the pale tip gets room
+      const at = [0, 0.35, 0.65, 0.85, 1], cs = [paint.rampDeep, paint.rampLow, paint.lit, paint.rampHigh, paint.rampTip];
+      let i = 0;
+      while (i < 3 && g.g > at[i + 1]) i++;
+      return mix(cs[i], cs[i + 1], (g.g - at[i]) / (at[i + 1] - at[i]));
+    }
     if (role === "rest") return paint.rest;
     if (!g.lit) return paint.low;
     if (role === "over" && g.spark) return paint.flare;
@@ -667,7 +676,7 @@ const PAINT: CellPaint = {
   lit: "var(--cch-highlight)", rest: "var(--cch-column)", over: "var(--cch-over)", low: "var(--cch-glow-low)", mid: "var(--cch-glow-mid)",
   high: "var(--cch-glow-high)", spark: "var(--cch-glow-spark)", hot: "var(--cch-glow-hot)", violet: "var(--cch-glow-violet)", flare: "var(--cch-glow-flare)",
   base: "var(--cch-glow-base)", floor: "var(--cch-glow-floor)", violetFloor: "var(--cch-glow-violet-floor)", track: "var(--cch-glow-track)", bloom: "var(--cch-bloom)",
-  rampLow: "var(--cch-ramp-low)", rampHigh: "var(--cch-ramp-high)", warm: "var(--cch-over-warm)", overDeep: "var(--cch-over-deep)", overHigh: "var(--cch-over-high)",
+  rampDeep: "var(--cch-ramp-deep)", rampLow: "var(--cch-ramp-low)", rampHigh: "var(--cch-ramp-high)", rampTip: "var(--cch-ramp-tip)", warm: "var(--cch-over-warm)", overDeep: "var(--cch-over-deep)", overHigh: "var(--cch-over-high)",
   run: "var(--cch-run)", runHot: "var(--cch-run-hot)", glowRun: "var(--cch-glow-run)", glowHot: "var(--cch-glow-run-hot)", overRun: "var(--cch-over-run)", overHot: "var(--cch-over-run-hot)",
 };
 

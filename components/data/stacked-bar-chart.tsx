@@ -110,8 +110,8 @@ export type CellPaint = {
   base: string; floor: string; violetFloor: string;
   /** Opacity of the dim track in a lit glow mark, and of the bloom behind its lit cells. */
   track: string; bloom: string;
-  /** Dither's ramps: `rampLow` to the accent (`lit`) to `rampHigh`, and past a limit `over` to `warm` to `overHigh`. Glow's red runs `overDeep` to `over` to `overHigh`. */
-  rampLow: string; rampHigh: string; warm: string; overDeep: string; overHigh: string;
+  /** Dither's ramps: `rampDeep`, `rampLow`, the accent (`lit`), `rampHigh` and `rampTip` at 0, 35, 65, 85 and 100%, and past a limit `over` to `warm` to `overHigh`. Glow's red runs `overDeep` to `over` to `overHigh`. */
+  rampDeep: string; rampLow: string; rampHigh: string; rampTip: string; warm: string; overDeep: string; overHigh: string;
   /** The entrance's run in dither and in glow, its bright head, and both past a limit. */
   run: string; runHot: string; glowRun: string; glowHot: string; overRun: string; overHot: string;
 };
@@ -149,17 +149,26 @@ export function Cells({ look, role, cells, size, at, paint, id, blur }: {
   type G = { k: number; n: number; g: number; spark: number; lit: boolean; cells: Cell[] };
   const groups = new Map<string, G>();
   for (const cell of cells) {
-    // gray steps its opacity finely; a lit cell's colour moves in tenths along the ramp; dither's ramp moves in eighths
+    // gray steps its opacity finely; a lit cell's colour moves in tenths along the ramp; dither's blue moves in sixteenths, red in eighths
     const k = !glow ? 1 : cell.lit ? Math.round(cell.k * 10) / 10 : Math.round(cell.k * 20) / 20;
     const n = Math.round(cell.n * 10) / 10;
-    const g = role !== "rest" && (!glow || role === "over") ? Math.round(cell.g * 8) / 8 : 0;
+    const q = !glow && role === "lit" ? 16 : 8;
+    const g = role !== "rest" && (!glow || role === "over") ? Math.round(cell.g * q) / q : 0;
     const key = `${k} ${n} ${g} ${cell.spark} ${cell.lit}`;
     const group = groups.get(key) ?? { k, n, g, spark: cell.spark, lit: cell.lit, cells: [] };
     group.cells.push(cell);
     groups.set(key, group);
   }
   const fill = (g: G) => {
-    if (!glow) return role === "rest" ? paint.rest : role === "over" ? (g.g < 0.5 ? mix(paint.over, paint.warm, g.g * 2) : mix(paint.warm, paint.overHigh, g.g * 2 - 1)) : g.g < 0.5 ? mix(paint.rampLow, paint.lit, g.g * 2) : mix(paint.lit, paint.rampHigh, g.g * 2 - 1);
+    if (!glow && role === "rest") return paint.rest;
+    if (!glow && role === "over") return g.g < 0.5 ? mix(paint.over, paint.warm, g.g * 2) : mix(paint.warm, paint.overHigh, g.g * 2 - 1);
+    if (!glow) {
+      // solid's five steps, with the cyan pulled in to 85% so the pale tip gets room
+      const at = [0, 0.35, 0.65, 0.85, 1], cs = [paint.rampDeep, paint.rampLow, paint.lit, paint.rampHigh, paint.rampTip];
+      let i = 0;
+      while (i < 3 && g.g > at[i + 1]) i++;
+      return mix(cs[i], cs[i + 1], (g.g - at[i]) / (at[i + 1] - at[i]));
+    }
     if (role === "rest") return paint.rest;
     if (!g.lit) return paint.low;
     if (role === "over" && g.spark) return paint.flare;
@@ -210,7 +219,7 @@ const PAINT: CellPaint = {
   lit: "var(--sbc-part-1)", rest: "var(--sbc-part-2)", over: "var(--sbc-part-1)", low: "var(--sbc-glow-low)", mid: "var(--sbc-glow-mid)",
   high: "var(--sbc-glow-high)", spark: "var(--sbc-glow-high)", hot: "var(--sbc-glow-hot)", violet: "var(--sbc-glow-mid)", flare: "var(--sbc-glow-high)",
   base: "var(--sbc-glow-base)", floor: "var(--sbc-glow-floor)", violetFloor: "var(--sbc-glow-violet-floor)", track: "var(--sbc-glow-track)", bloom: "var(--sbc-bloom)",
-  rampLow: "var(--sbc-ramp-low)", rampHigh: "var(--sbc-ramp-high)", warm: "var(--sbc-ramp-high)", overDeep: "var(--sbc-ramp-high)", overHigh: "var(--sbc-ramp-high)",
+  rampDeep: "var(--sbc-ramp-deep)", rampLow: "var(--sbc-ramp-low)", rampHigh: "var(--sbc-ramp-high)", rampTip: "var(--sbc-ramp-tip)", warm: "var(--sbc-ramp-high)", overDeep: "var(--sbc-ramp-high)", overHigh: "var(--sbc-ramp-high)",
   run: "var(--sbc-part-1)", runHot: "var(--sbc-part-1)", glowRun: "var(--sbc-glow-high)", glowHot: "var(--sbc-glow-high)", overRun: "var(--sbc-part-1)", overHot: "var(--sbc-part-1)",
 };
 /** The second and third part run their own ramp the same way: deep, their colour, high; their sparks are their own high and low. */
@@ -219,7 +228,7 @@ const paintOf = (j: number): CellPaint => {
   const v = (step: string) => `var(--sbc-part-${j + 1}${step})`;
   return {
     ...PAINT, lit: v(""), rest: v(""), over: v(""), low: v("-deep"), mid: v(""), high: v("-high"), spark: v("-high"), hot: v("-high"), violet: v("-low"), flare: v("-high"),
-    rampLow: v("-low"), rampHigh: v("-high"), warm: v("-high"), run: v(""), runHot: v(""), glowRun: v("-high"), glowHot: v("-high"), overRun: v(""), overHot: v(""),
+    rampDeep: v("-deep"), rampLow: v("-low"), rampHigh: v("-high"), rampTip: v("-tip"), warm: v("-high"), run: v(""), runHot: v(""), glowRun: v("-high"), glowHot: v("-high"), overRun: v(""), overHot: v(""),
   };
 };
 /** The colour a part's 2px cap takes when the part ends the bar. */
@@ -814,8 +823,8 @@ export function StackedBarChart({ data = NONE, parts, highlight, sort = "desc", 
 /** Each named part's swatch, a short run of its ramp in the look's colours. */
 function swatchCss(look: Visual): string {
   const steps = (n: number) => n === 1
-    ? (look === "solid" ? ["ramp-deep", "part-1", "ramp-tip"] : look === "dither" ? ["ramp-low", "part-1", "ramp-high"] : ["glow-low", "glow-mid", "glow-high"])
-    : (look === "solid" ? [`part-${n}-deep`, `part-${n}`, `part-${n}-tip`] : look === "dither" ? [`part-${n}-low`, `part-${n}`, `part-${n}-high`] : [`part-${n}-deep`, `part-${n}`, `part-${n}-high`]);
+    ? (look !== "glow" ? ["ramp-deep", "part-1", "ramp-tip"] : ["glow-low", "glow-mid", "glow-high"])
+    : (look !== "glow" ? [`part-${n}-deep`, `part-${n}`, `part-${n}-tip`] : [`part-${n}-deep`, `part-${n}`, `part-${n}-high`]);
   return [1, 2, 3].map((n) => `--sbc-swatch-${n}:linear-gradient(90deg,${steps(n).map((x) => `var(--sbc-${x})`).join(",")})`).join(";");
 }
 

@@ -158,9 +158,15 @@ const LEAN = 0.55;
 
 const mix = (a: string, b: string, t: number) => (t <= 0 ? a : t >= 1 ? b : `color-mix(in oklab,${a},${b} ${+(t * 100).toFixed(1)}%)`);
 
-/** Dither's colour at `g` (0 where the slice starts, 1 where it ends, in eighths): the middle three steps of the ramp, as on a bar. */
+/** Where dither takes each step of the same ramp: the cyan pulled in to 85%, so the pale tip gets room, as on a bar. */
+const DITHER = [[0, "ramp-deep"], [0.35, "ramp-low"], [0.65, "highlight"], [0.85, "ramp-high"], [1, "ramp-tip"]] as const;
+
+/** Dither's colour at `g` (0 where the slice starts, 1 where it ends, in sixteenths): all five steps of the ramp, as on a bar. */
 export function ditherAt(g: number): string {
-  return g < 0.5 ? mix("var(--dnc-ramp-low)", "var(--dnc-highlight)", g * 2) : mix("var(--dnc-highlight)", "var(--dnc-ramp-high)", g * 2 - 1);
+  let i = 0;
+  while (i < DITHER.length - 2 && g > DITHER[i + 1][0]) i++;
+  const [a, ca] = DITHER[i], [b, cb] = DITHER[i + 1];
+  return mix(`var(--dnc-${ca})`, `var(--dnc-${cb})`, (g - a) / (b - a));
 }
 
 /** The ramp's colour at `t`, 0 where the slice starts and 1 where it ends. */
@@ -208,7 +214,7 @@ export function solidWedges(cx: number, cy: number, R: number, r: number, a0: nu
 /**
  * Dither for the slice asked about: the 2px squares between radius r and R, from angle a0 to
  * a1, denser toward its end (every square with `whole`, for the band of light), grouped by how
- * far along they are in eighths (`g`), which picks their colour. On the chart's own 3px grid, so
+ * far along they are in sixteenths (`g`), which picks their colour. On the chart's own 3px grid, so
  * they line up with the gray slices.
  */
 export function askedCells(cx: number, cy: number, R: number, r: number, a0: number, a1: number, whole = false): { g: number; d: string }[] {
@@ -225,7 +231,7 @@ export function askedCells(cx: number, cy: number, R: number, r: number, a0: num
       if (a < a0 || a > a1) continue;
       const along = (a - a0) / Math.max(1e-9, a1 - a0);
       if (!whole && from + rise * Math.pow(along, curve) <= (BAYER[(((j % 4) + 4) % 4) * 4 + (((i % 4) + 4) % 4)] + 0.5) / 16) continue;
-      const g = Math.round(along * 8) / 8;
+      const g = Math.round(along * 16) / 16;
       groups.set(g, (groups.get(g) ?? "") + `M${i * step} ${j * step}h${size}v${size}h-${size}z`);
     }
   return [...groups].sort((p, q) => p[0] - q[0]).map(([g, d]) => ({ g, d }));

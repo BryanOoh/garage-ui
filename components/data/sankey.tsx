@@ -904,11 +904,13 @@ export const SANKEY_CSS = `
 .snk-tip-row em{margin-inline-start:auto;padding-inline-start:var(--garage-value-gap,12px);font-style:normal}
 .snk-tip small{font-size:12px;opacity:var(--garage-tip-note,.6);white-space:normal}
 .snk-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-:where(.snk-dark .snk,.snk.snk-dark,.snk-dark .snk-theme,.snk-theme.snk-dark,.dark .snk,.dark .snk-theme){
+:where(.snk-dark .snk,.snk.snk-dark,.snk-dark .snk-theme,.snk-theme.snk-dark,.dark .snk,.dark .snk-theme,.snk.snk-glow){
   --snk-band:#5b616c;--snk-highlight:var(--garage-accent-dark,#4f8ff7);--snk-node:#979da7;--snk-node-highlight:var(--garage-accent-dark,#4f8ff7);--snk-surface:var(--garage-surface-dark,#1a1b1e);
   --snk-path-start:#2448b0;--snk-path:#4f8ff7;--snk-path-end:#c4dafd;--snk-band-lit:#e6fbff;--snk-band-dither:#e6fbff;--snk-band-glow:#d6f7ff;--snk-glow-spark:var(--garage-glow-spark-dark,#f08bd0);--snk-glow-violet:var(--garage-glow-violet-dark,#8b7cf6);--snk-glow-hot:var(--garage-glow-hot-dark,#eaf6ff);--snk-track:.26;--snk-bloom:.85;--snk-hot-bloom:1;
   --snk-text:var(--garage-text-dark,#d1d5db);--snk-text-muted:var(--garage-text-muted-dark,#9ca3af);--snk-text-strong:var(--garage-text-strong-dark,#f9fafb);--snk-tip-bg:var(--garage-tip-bg-dark,#232428);--snk-tip-text:var(--garage-tip-text-dark,#f3f4f6);--snk-tip-border:var(--garage-tip-border-dark,rgba(255,255,255,.08));
 }
+/* glow is light on dark: on a light page it takes the dark values and paints its own dark panel */
+.snk.snk-glow:not(.dark *,.snk-dark *,.snk-dark){padding:var(--garage-panel-padding,16px);border-radius:var(--garage-radius,8px);background:var(--snk-surface)}
 @media (forced-colors:active){
 .snk{--garage-dim:1!important;--garage-tip-note:1!important}
 .snk,.snk-theme{--snk-band:GrayText!important;--snk-highlight:Highlight!important;--snk-node:CanvasText!important;--snk-node-highlight:Highlight!important;--snk-surface:Canvas!important;--snk-path-start:Highlight!important;--snk-path:Highlight!important;--snk-path-end:Highlight!important;--snk-band-lit:Highlight!important;--snk-band-dither:Highlight!important;--snk-band-glow:Highlight!important;--snk-glow-spark:Highlight!important;--snk-glow-violet:Highlight!important;--snk-glow-hot:Highlight!important;--snk-text:CanvasText!important;--snk-text-muted:CanvasText!important;--snk-text-strong:CanvasText!important;--snk-tip-bg:Canvas!important;--snk-tip-text:CanvasText!important;--snk-tip-border:CanvasText!important}

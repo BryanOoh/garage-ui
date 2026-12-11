@@ -845,7 +845,7 @@ export const FUNNEL_CSS = `
 .fnl-tip-row em{margin-inline-start:auto;padding-inline-start:var(--garage-value-gap,12px);font-style:normal}
 .fnl-tip small{font-size:12px;opacity:var(--garage-tip-note,.6);white-space:normal}
 .fnl-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-:where(.fnl-dark .fnl,.fnl.fnl-dark,.fnl-dark .fnl-theme,.fnl-theme.fnl-dark,.dark .fnl,.dark .fnl-theme){
+:where(.fnl-dark .fnl,.fnl.fnl-dark,.fnl-dark .fnl-theme,.fnl-theme.fnl-dark,.dark .fnl,.dark .fnl-theme,.fnl.fnl-glow){
   --fnl-highlight:var(--garage-accent-dark,#4f8ff7);--fnl-surface:var(--garage-surface-dark,#1a1b1e);
   --fnl-ramp-deep:var(--garage-ramp-deep-dark,#3d46c2);--fnl-ramp-low:var(--garage-ramp-low-dark,#4a5fe6);--fnl-ramp-high:var(--garage-ramp-high-dark,#7fe0fa);--fnl-ramp-tip:var(--garage-ramp-tip-dark,#d6f7ff);
   --fnl-sheen-deep:#2b318f;--fnl-sheen-high:#7fe0fa;--fnl-sheen-tip:#e6fbff;--fnl-deep-bands:1.3;
@@ -853,6 +853,8 @@ export const FUNNEL_CSS = `
   --fnl-band-lit:#e6fbff;--fnl-band-dither:#e6fbff;--fnl-band-glow:#d6f7ff;--fnl-track:.26;--fnl-bloom:.85;--fnl-hot-bloom:1;
   --fnl-text:var(--garage-text-dark,#d1d5db);--fnl-text-muted:var(--garage-text-muted-dark,#9ca3af);--fnl-text-strong:var(--garage-text-strong-dark,#f9fafb);--fnl-tip-bg:var(--garage-tip-bg-dark,#232428);--fnl-tip-text:var(--garage-tip-text-dark,#f3f4f6);--fnl-tip-border:var(--garage-tip-border-dark,rgba(255,255,255,.08));
 }
+/* glow is light on dark: on a light page it takes the dark values and paints its own dark panel */
+.fnl.fnl-glow:not(.dark *,.fnl-dark *,.fnl-dark){padding:var(--garage-panel-padding,16px);border-radius:var(--garage-radius,8px);background:var(--fnl-surface)}
 @media (forced-colors:active){
 .fnl{--garage-dim:1!important;--garage-tip-note:1!important}
 .fnl,.fnl-theme{--fnl-highlight:Highlight!important;--fnl-surface:Canvas!important;--fnl-ramp-deep:Highlight!important;--fnl-ramp-low:Highlight!important;--fnl-ramp-high:Highlight!important;--fnl-ramp-tip:Highlight!important;--fnl-sheen-deep:Highlight!important;--fnl-sheen-high:Highlight!important;--fnl-sheen-tip:Highlight!important;--fnl-glow-low:Highlight!important;--fnl-glow-mid:Highlight!important;--fnl-glow-high:Highlight!important;--fnl-glow-spark:Highlight!important;--fnl-glow-violet:Highlight!important;--fnl-glow-hot:Highlight!important;--fnl-band-lit:Highlight!important;--fnl-band-dither:Highlight!important;--fnl-band-glow:Highlight!important;--fnl-text:CanvasText!important;--fnl-text-muted:CanvasText!important;--fnl-text-strong:CanvasText!important;--fnl-tip-bg:Canvas!important;--fnl-tip-text:CanvasText!important;--fnl-tip-border:CanvasText!important}

@@ -110,8 +110,8 @@ export type CellPaint = {
   base: string; floor: string; violetFloor: string;
   /** Opacity of the dim track in a lit glow mark, and of the bloom behind its lit cells. */
   track: string; bloom: string;
-  /** Dither's ramps: `rampLow` to the accent (`lit`) to `rampHigh`, and past a limit `over` to `warm` to `overHigh`. Glow's red runs `overDeep` to `over` to `overHigh`. */
-  rampLow: string; rampHigh: string; warm: string; overDeep: string; overHigh: string;
+  /** Dither's ramps: `rampDeep`, `rampLow`, the accent (`lit`), `rampHigh` and `rampTip` at 0, 35, 65, 85 and 100%, and past a limit `over` to `warm` to `overHigh`. Glow's red runs `overDeep` to `over` to `overHigh`. */
+  rampDeep: string; rampLow: string; rampHigh: string; rampTip: string; warm: string; overDeep: string; overHigh: string;
   /** The entrance's run in dither and in glow, its bright head, and both past a limit. */
   run: string; runHot: string; glowRun: string; glowHot: string; overRun: string; overHot: string;
 };
@@ -149,17 +149,26 @@ export function Cells({ look, role, cells, size, at, paint, id, blur }: {
   type G = { k: number; n: number; g: number; spark: number; lit: boolean; cells: Cell[] };
   const groups = new Map<string, G>();
   for (const cell of cells) {
-    // gray steps its opacity finely; a lit cell's colour moves in tenths along the ramp; dither's ramp moves in eighths
+    // gray steps its opacity finely; a lit cell's colour moves in tenths along the ramp; dither's blue moves in sixteenths, red in eighths
     const k = !glow ? 1 : cell.lit ? Math.round(cell.k * 10) / 10 : Math.round(cell.k * 20) / 20;
     const n = Math.round(cell.n * 10) / 10;
-    const g = role !== "rest" && (!glow || role === "over") ? Math.round(cell.g * 8) / 8 : 0;
+    const q = !glow && role === "lit" ? 16 : 8;
+    const g = role !== "rest" && (!glow || role === "over") ? Math.round(cell.g * q) / q : 0;
     const key = `${k} ${n} ${g} ${cell.spark} ${cell.lit}`;
     const group = groups.get(key) ?? { k, n, g, spark: cell.spark, lit: cell.lit, cells: [] };
     group.cells.push(cell);
     groups.set(key, group);
   }
   const fill = (g: G) => {
-    if (!glow) return role === "rest" ? paint.rest : role === "over" ? (g.g < 0.5 ? mix(paint.over, paint.warm, g.g * 2) : mix(paint.warm, paint.overHigh, g.g * 2 - 1)) : g.g < 0.5 ? mix(paint.rampLow, paint.lit, g.g * 2) : mix(paint.lit, paint.rampHigh, g.g * 2 - 1);
+    if (!glow && role === "rest") return paint.rest;
+    if (!glow && role === "over") return g.g < 0.5 ? mix(paint.over, paint.warm, g.g * 2) : mix(paint.warm, paint.overHigh, g.g * 2 - 1);
+    if (!glow) {
+      // solid's five steps, with the cyan pulled in to 85% so the pale tip gets room
+      const at = [0, 0.35, 0.65, 0.85, 1], cs = [paint.rampDeep, paint.rampLow, paint.lit, paint.rampHigh, paint.rampTip];
+      let i = 0;
+      while (i < 3 && g.g > at[i + 1]) i++;
+      return mix(cs[i], cs[i + 1], (g.g - at[i]) / (at[i + 1] - at[i]));
+    }
     if (role === "rest") return paint.rest;
     if (!g.lit) return paint.low;
     if (role === "over" && g.spark) return paint.flare;
@@ -210,7 +219,7 @@ const PAINT: CellPaint = {
   lit: "var(--spd-part-1)", rest: "var(--spd-part-2)", over: "var(--spd-part-1)", low: "var(--spd-glow-low)", mid: "var(--spd-glow-mid)",
   high: "var(--spd-glow-high)", spark: "var(--spd-glow-high)", hot: "var(--spd-glow-hot)", violet: "var(--spd-glow-mid)", flare: "var(--spd-glow-high)",
   base: "var(--spd-glow-base)", floor: "var(--spd-glow-floor)", violetFloor: "var(--spd-glow-violet-floor)", track: "var(--spd-glow-track)", bloom: "var(--spd-bloom)",
-  rampLow: "var(--spd-ramp-low)", rampHigh: "var(--spd-ramp-high)", warm: "var(--spd-ramp-high)", overDeep: "var(--spd-over-deep)", overHigh: "var(--spd-over-high)",
+  rampDeep: "var(--spd-ramp-deep)", rampLow: "var(--spd-ramp-low)", rampHigh: "var(--spd-ramp-high)", rampTip: "var(--spd-ramp-tip)", warm: "var(--spd-ramp-high)", overDeep: "var(--spd-over-deep)", overHigh: "var(--spd-over-high)",
   run: "var(--spd-part-1)", runHot: "var(--spd-part-1)", glowRun: "var(--spd-glow-high)", glowHot: "var(--spd-glow-high)", overRun: "var(--spd-part-1)", overHot: "var(--spd-part-1)",
 };
 /** Parts that get a colour of their own; any more fold into Other. */
@@ -232,7 +241,7 @@ const paintOf = (j: number): CellPaint => {
   const v = (step: keyof typeof r) => `var(--spd-${r[step]})`;
   return {
     ...PAINT, lit: v("mid"), rest: v("mid"), over: v("mid"), low: v("deep"), mid: v("mid"), high: v("high"), spark: v("high"), hot: v("high"), violet: v("low"), flare: v("high"),
-    rampLow: v("low"), rampHigh: v("high"), warm: v("high"), run: v("mid"), runHot: v("mid"), glowRun: v("high"), glowHot: v("high"), overRun: v("mid"), overHot: v("mid"),
+    rampDeep: v("deep"), rampLow: v("low"), rampHigh: v("high"), rampTip: v("tip"), warm: v("high"), run: v("mid"), runHot: v("mid"), glowRun: v("high"), glowHot: v("high"), overRun: v("mid"), overHot: v("mid"),
   };
 };
 /** The colour a part's 2px cap takes when the part ends the bar. */
@@ -970,8 +979,8 @@ export function SpendBreakdown({ steps = NONE, budget, models, defaultView = "st
 /** Each named model's swatch, a short run of its ramp in the look's colours. */
 function swatchCss(look: Visual): string {
   const steps = (n: number) => n === 1
-    ? (look === "solid" ? ["ramp-deep", "part-1", "ramp-tip"] : look === "dither" ? ["ramp-low", "part-1", "ramp-high"] : ["glow-low", "glow-mid", "glow-high"])
-    : (look === "solid" ? [`part-${n}-deep`, `part-${n}`, `part-${n}-tip`] : look === "dither" ? [`part-${n}-low`, `part-${n}`, `part-${n}-high`] : [`part-${n}-deep`, `part-${n}`, `part-${n}-high`]);
+    ? (look !== "glow" ? ["ramp-deep", "part-1", "ramp-tip"] : ["glow-low", "glow-mid", "glow-high"])
+    : (look !== "glow" ? [`part-${n}-deep`, `part-${n}`, `part-${n}-tip`] : [`part-${n}-deep`, `part-${n}`, `part-${n}-high`]);
   return [1, 2, 3].map((n) => `--spd-swatch-${n}:linear-gradient(90deg,${steps(n).map((x) => `var(--spd-${x})`).join(",")})`).join(";");
 }
 
@@ -994,7 +1003,8 @@ export const SPEND_BREAKDOWN_CSS = `
 .spd-legend li{display:flex;align-items:center;gap:var(--garage-swatch-gap,8px)}
 .spd-legend i{flex:none;width:var(--garage-swatch,8px);height:var(--garage-swatch,8px);border-radius:var(--garage-radius-swatch,2px)}
 .spd-switch{display:flex;flex:none;border:2px solid var(--spd-grid);border-radius:999px;background:var(--spd-grid)}
-.spd-switch button{height:20px;padding:0 var(--garage-control-gap,8px);border:0;border-radius:999px;background:transparent;color:var(--spd-text-muted);font:inherit;cursor:pointer;transition:color var(--garage-duration-state,.15s) ease,background-color var(--garage-duration-state,.15s) ease}
+.spd-switch button{position:relative;height:20px;padding:0 var(--garage-control-gap,8px);border:0;border-radius:999px;background:transparent;color:var(--spd-text-muted);font:inherit;cursor:pointer;transition:color var(--garage-duration-state,.15s) ease,background-color var(--garage-duration-state,.15s) ease}
+.spd-switch button::before{content:"";position:absolute;inset:-2px 0}
 .spd-switch button:hover{color:var(--spd-text)}
 .spd-switch button[aria-checked=true]{background:var(--spd-surface);color:var(--spd-text-strong)}
 .spd-switch button:focus-visible{outline:none;box-shadow:0 0 0 var(--garage-ring,2px) var(--spd-part-1)}

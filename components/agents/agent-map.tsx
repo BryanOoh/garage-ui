@@ -1,7 +1,7 @@
 "use client";
 // Agent map · MIT License with Commons Clause · (c) 2026 Bryan Oh · https://ui.bryangarage.dev/components/agent-map
 
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { Fragment, useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 
 export type AgentStatus = "running" | "waiting" | "idle" | "done" | "failed";
 export type AgentKind = "lead" | "agent" | "tool";
@@ -177,10 +177,10 @@ export type AgentMapLabels = {
   /** The line over the map: how many run, and how many wait on you. */
   running: (n: number) => string;
   needing: (n: number) => string;
-  /** Under the picked node's words: who calls it, and what it calls. */
-  from: (names: readonly string[]) => string;
+  /** Under the picked node's words, before the names: who calls it, and what it calls. leads stands in for a node nothing calls. */
+  from: string;
   leads: string;
-  to: (names: readonly string[]) => string;
+  to: string;
   /** With nothing picked and nothing waiting. */
   pick: string;
   /** A node the phone layout shows a second time, under another caller. */
@@ -200,9 +200,9 @@ export const AGENT_MAP_LABELS: AgentMapLabels = {
   time: ago,
   running: (n) => `${n} running`,
   needing: (n) => `${n} ${n === 1 ? "needs" : "need"} you`,
-  from: (ns) => `From ${and(ns)}`,
+  from: "From",
   leads: "Leads the team",
-  to: (ns) => `calls ${and(ns)}`,
+  to: "Calls",
   pick: "Pick an agent or a tool to see what it is doing.",
   also: (from) => `also under ${from}`,
   node: (name, kind, status, needsYou) => `${name}, ${kind.toLowerCase()}, ${status}${needsYou ? ", needs you" : ""}`,
@@ -568,8 +568,13 @@ export function AgentMap({ nodes = NONE_N, calls = NONE_C, defaultSelected = nul
   const handed = about ? g.calls.filter((x) => x.to === about && x.said) : [];
   const callers = about ? g.calls.filter((x) => x.to === about && !x.said).map((x) => x.from) : [];
   const callees = about ? g.calls.filter((x) => x.from === about).map((x) => x.to) : [];
-  // who calls it and what it calls, under what its callers handed over
-  const ctx = [callers.length ? t.from(callers) : handed.length ? "" : t.leads, callees.length ? t.to(callees) : ""].filter(Boolean).join(" · ");
+  // who calls it, with what each caller handed over, then what it calls: one row each, the word only on a kind's first row
+  const froms: [string, string | null][] = [...handed.map((x): [string, string] => [x.from, x.said ?? ""]), ...(callers.length ? [[and(callers), null] as [string, null]] : [])];
+  const io: [string, string, string | null][] = [
+    ...froms.map(([who, said], i): [string, string, string | null] => [i ? "" : t.from, who, said]),
+    ...(about && !froms.length ? [[t.leads, "", null] as [string, string, null]] : []),
+    ...(callees.length ? [[t.to, and(callees), null] as [string, string, null]] : []),
+  ];
   // lit links are drawn last, so a gray one sharing a stretch never sits on top
   const wires = [...(lay?.wires ?? [])].sort((a, b) => Number(lit.calls.has(a.call)) - Number(lit.calls.has(b.call)));
   const cls = ["amp", phase === "wait" ? "amp-wait" : "amp-play", className ?? ""].filter(Boolean).join(" ");
@@ -624,25 +629,39 @@ export function AgentMap({ nodes = NONE_N, calls = NONE_C, defaultSelected = nul
         )}
       </p>
       {panel && (
-        <div className="amp-ask" data-go={node?.needsYou || undefined}>
+        <div className="amp-ask" data-go={node?.needsYou || undefined} data-stack={lay?.mode === "outline" || undefined}>
           {node ? (
             <div key={node.name} className="amp-ask-body">
-              <div>
+              <div className="amp-ask-text">
+                {node.note && (
+                  <p className="amp-q">
+                    {node.needsYou && <span className="amp-badge">{t.needsYou}</span>}
+                    {node.note}
+                  </p>
+                )}
                 <p className="amp-who">
-                  {node.needsYou && <span className="amp-badge">{t.needsYou}</span>}
+                  {!node.note && node.needsYou && <span className="amp-badge">{t.needsYou}</span>}
                   {node.name} · {kindWord(node.name).toLowerCase()} · {t.status[statusOf(node.name)]}
                   {timeOf(node.name) && ` ${timeOf(node.name)}`}
                 </p>
-                {node.note && <p className="amp-q">{node.note}</p>}
-                {handed.map((x) => (
-                  <p key={x.from} className="amp-ctx amp-said">
-                    <span aria-hidden="true">↳ </span>
-                    <span className="amp-by">{x.from}</span>
-                    <span className="amp-sr">:</span> {x.said}
-                  </p>
-                ))}
-                {ctx && <p className="amp-ctx">{ctx[0].toUpperCase() + ctx.slice(1)}</p>}
               </div>
+              {io.length > 0 && (
+                <div className="amp-io">
+                  {io.map(([word, who, said], i) => (
+                    <Fragment key={i}>
+                      <span className={who ? undefined : "amp-io-row"}>{word}</span>
+                      {!who ? null : said == null ? (
+                        <span className="amp-io-all">{who}</span>
+                      ) : (
+                        <>
+                          <span className="amp-by">{who}<span className="amp-sr">:</span></span>
+                          <span className="amp-said">{said}</span>
+                        </>
+                      )}
+                    </Fragment>
+                  ))}
+                </div>
+              )}
               {node.action && (
                 <button type="button" className="amp-act" data-go={node.needsYou || undefined} onClick={() => onAction?.(node.name)}>
                   {node.action}
@@ -730,10 +749,18 @@ export function AgentMap({ nodes = NONE_N, calls = NONE_C, defaultSelected = nul
               const chip = !row && kind === "tool";
               // in the columns a node one link from the picked one shows that link's rate after its name
               const link = !row && sel && sel !== b.name ? g.calls.find((x) => (x.from === sel && x.to === b.name) || (x.to === sel && x.from === b.name)) : undefined;
-              const rate = link ? <span className="amp-rate">{t.rate(link.perMinute)}</span> : null;
               // in the columns a node lights from the edge its busiest moving call comes in by, each time that call's pulse lands
               const inc = row ? undefined : wires.filter((x) => x.call.to === b.name && beat(x.call.perMinute, busiest)).sort((p, q) => q.call.perMinute - p.call.perMinute)[0];
               const incBeat = inc ? beat(inc.call.perMinute, busiest) : 0;
+              // a pulse's head reaches the far end 79% of the way through its run (ease-in-out over the dash and the link)
+              const landing = inc ? { animationDelay: `calc(var(--garage-duration-pulse,1.1s) * ${(0.79 - lag(wires.indexOf(inc), incBeat)).toFixed(2)})` } : undefined;
+              const incNew = inc ? isNew(callKey(inc.call)) || undefined : undefined;
+              // the rate turns to ink while the light is under it, so it stays readable, then back to the accent
+              const rate = link ? (
+                <span className="amp-rate" data-beat={incBeat || undefined} data-new={incNew} style={landing}>
+                  {t.rate(link.perMinute)}
+                </span>
+              ) : null;
               return (
                 <button
                   key={b.key}
@@ -764,9 +791,8 @@ export function AgentMap({ nodes = NONE_N, calls = NONE_C, defaultSelected = nul
                       aria-hidden="true"
                       data-beat={incBeat}
                       data-lit={lit.calls.has(inc.call) || undefined}
-                      data-new={isNew(callKey(inc.call)) || undefined}
-                      // a pulse's head reaches the far end 79% of the way through its run (ease-in-out over the dash and the link)
-                      style={{ animationDelay: `calc(var(--garage-duration-pulse,1.1s) * ${(0.79 - lag(wires.indexOf(inc), incBeat)).toFixed(2)})` }}
+                      data-new={incNew}
+                      style={landing}
                     >
                       <span className="amp-arrive-glow" />
                       <span className="amp-arrive-dots">
@@ -781,7 +807,12 @@ export function AgentMap({ nodes = NONE_N, calls = NONE_C, defaultSelected = nul
                     <span className="amp-name">{b.name}</span>
                     {/* a chip has room for one word after its name: the rate while it shows, else "Needs you" (the ink still says it) */}
                     {chip && (rate ?? (n.needsYou && <span className="amp-tag">{t.needsYou}</span>))}
-                    {row && n.needsYou && <span className="amp-badge">{t.needsYou}</span>}
+                    {/* in a row the badge shows only when it fits whole, so the name is never cut for it */}
+                    {row && n.needsYou && (
+                      <span className="amp-fit">
+                        <span className="amp-badge">{t.needsYou}</span>
+                      </span>
+                    )}
                     {row && into && <span className="amp-end">{t.rate(into.call.perMinute)}</span>}
                     {!row && !chip && time && <span className="amp-end">{time}</span>}
                   </span>
@@ -860,7 +891,9 @@ const ARRIVE_CSS = ["whole", "half", "third", "quarter"]
       `@keyframes amp-arrive-${w}{0%,${at(0.27)}{opacity:1}${at(0.9)},to{opacity:0}}` +
       `@keyframes amp-arrive-glow-${w}{0%{transform:scaleX(.35);${settle}}${at(0.9)},to{transform:none}}` +
       `@keyframes amp-arrive-dots-${w}{0%{clip-path:inset(0 65% 0 0);${settle}}${at(0.9)},to{clip-path:inset(0)}}` +
-      `.amp-arrive[data-beat="${b}"],.amp-arrive[data-beat="${b}"]>*{animation-duration:calc(var(--garage-duration-pulse,1.1s) * ${b})}` +
+      `@keyframes amp-arrive-ink-${w}{0%,${at(0.27)}{color:var(--amp-text-strong)}${at(0.9)},to{color:var(--amp-highlight)}}` +
+      `.amp-arrive[data-beat="${b}"],.amp-arrive[data-beat="${b}"]>*,.amp-rate[data-beat="${b}"]{animation-duration:calc(var(--garage-duration-pulse,1.1s) * ${b})}` +
+      `.amp-node:not([data-you]) .amp-rate[data-beat="${b}"]{animation-name:amp-arrive-ink-${w}}` +
       `.amp-arrive[data-beat="${b}"]{animation-name:amp-arrive-${w}}.amp-arrive[data-beat="${b}"] .amp-arrive-glow{animation-name:amp-arrive-glow-${w}}.amp-arrive[data-beat="${b}"] .amp-arrive-dots{animation-name:amp-arrive-dots-${w}}`
     );
   })
@@ -880,25 +913,34 @@ export const AGENT_MAP_CSS = `
 }
 .amp{display:grid;gap:var(--garage-legend-space,16px);min-width:0;color:var(--amp-text);font-weight:var(--garage-weight,400)}
 .amp p{margin:0}
-.amp-tally{color:var(--amp-text-muted);font-variant-numeric:tabular-nums}
+.amp-tally{color:var(--amp-text-muted)}
 .amp-you{padding:0;border:0;background:none;color:var(--amp-text-strong);font:inherit;font-weight:var(--garage-weight-strong,600);cursor:pointer;outline:none;text-decoration:underline;text-decoration-color:var(--amp-axis)}
 .amp-you:focus-visible{box-shadow:0 0 0 var(--garage-ring,2px) var(--amp-highlight);border-radius:var(--garage-radius,8px)}
 .amp-ask{padding:var(--garage-value-gap,12px) var(--garage-legend-space,16px);border-radius:var(--garage-radius-tip,12px);background:var(--amp-grid)}
-.amp-ask-body{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--garage-value-gap,12px) var(--garage-legend-space,16px);animation:amp-open var(--garage-duration-fade,.35s) var(--garage-ease-settle,cubic-bezier(.22,1,.36,1)) both}
-.amp-ask-body>div{flex:1 1 auto;min-width:0}
-.amp-who{display:flex;flex-wrap:wrap;align-items:center;gap:var(--garage-label-gap,4px) var(--garage-control-gap,8px);color:var(--amp-text-muted);font-variant-numeric:tabular-nums}
-.amp-q{margin-block-start:var(--garage-label-gap,4px);color:var(--amp-text-strong);font-weight:var(--garage-weight-strong,600)}
-.amp-ask .amp-ctx,.amp-ctx{color:var(--amp-text-muted)}
-.amp-q+.amp-ctx{margin-block-start:var(--garage-label-gap,4px)}
+.amp-ask-body{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:var(--garage-value-gap,12px) var(--garage-legend-space,16px);animation:amp-open var(--garage-duration-fade,.35s) var(--garage-ease-settle,cubic-bezier(.22,1,.36,1)) both}
+.amp-ask-text{display:flex;flex-direction:column;gap:var(--garage-label-gap,4px);min-width:0}
+.amp-io{grid-column:1/-1;display:grid;grid-template-columns:max-content max-content minmax(0,1fr);gap:var(--garage-label-gap,4px) var(--garage-value-gap,12px);color:var(--amp-text)}
+.amp-io-all{grid-column:2/-1}
+.amp-io-row{grid-column:1/-1}
+.amp-io .amp-by{color:var(--amp-text-strong)}
+.amp-ask[data-stack] .amp-ask-body{grid-template-columns:minmax(0,1fr)}
+.amp-ask[data-stack] .amp-act{grid-column:1;grid-row:auto;justify-self:start}
+.amp-ask[data-stack] .amp-io{grid-template-columns:max-content minmax(0,1fr)}
+.amp-ask[data-stack] .amp-said{grid-column:2;margin-block-start:calc(var(--garage-label-gap,4px) * -1)}
+.amp-who{display:flex;flex-wrap:wrap;align-items:center;gap:var(--garage-label-gap,4px) var(--garage-control-gap,8px);color:var(--amp-text);font-variant-numeric:tabular-nums}
+.amp-q{color:var(--amp-text-strong);font-weight:var(--garage-weight-strong,600)}
+.amp-ctx{color:var(--amp-text)}
 .amp-badge{display:inline-block;padding:0 var(--garage-control-gap,8px);border-radius:var(--garage-radius,8px);background:var(--amp-text-strong);color:var(--amp-surface);font-weight:var(--garage-weight-strong,600);white-space:nowrap}
-.amp-act{padding:var(--garage-label-gap,4px) var(--garage-value-gap,12px);border:var(--garage-stroke-hair,1px) solid var(--amp-axis);border-radius:var(--garage-radius,8px);background:var(--amp-surface);color:var(--amp-text-strong);font:inherit;white-space:nowrap;cursor:pointer;outline:none}
+.amp-ask .amp-badge{margin-inline-start:calc(var(--garage-label-gap,4px) * -1);padding:0 var(--garage-label-gap,4px);border-radius:var(--garage-radius-mark,4px);background:color-mix(in srgb,var(--amp-text-strong) 12%,transparent);color:var(--amp-text-strong);font-size:12px;line-height:20px}
+.amp-q .amp-badge{margin-inline-end:var(--garage-control-gap,8px)}
+.amp-act{grid-column:2;grid-row:1;padding:var(--garage-label-gap,4px) var(--garage-value-gap,12px);border:var(--garage-stroke-hair,1px) solid var(--amp-axis);border-radius:var(--garage-radius,8px);background:var(--amp-surface);color:var(--amp-text-strong);font:inherit;white-space:nowrap;cursor:pointer;outline:none}
 .amp-act[data-go]{border-color:var(--amp-text-strong);background:var(--amp-text-strong);color:var(--amp-surface)}
 .amp-act:focus-visible{box-shadow:0 0 0 var(--garage-ring,2px) var(--amp-highlight)}
 .amp-map{position:relative;min-width:0;font-size:12px;line-height:16px}
 .amp-stage{position:relative}
 .amp-stage>svg{position:absolute;inset:0;overflow:visible;pointer-events:none}
 .amp-head{position:absolute;top:0;color:var(--amp-text-muted);white-space:nowrap}
-.amp-head i{margin-inline-start:var(--garage-label-gap,4px);font-style:normal;color:var(--amp-text);font-variant-numeric:tabular-nums}
+.amp-head i{margin-inline-start:var(--garage-label-gap,4px);font-style:normal;color:var(--amp-text)}
 .amp-wire{fill:none;stroke:var(--amp-axis);transition:stroke var(--garage-duration-state,.15s) ease}
 .amp-wire[data-lit]{stroke:var(--amp-highlight)}
 .amp-wire[data-still]{stroke-dasharray:2 4}
@@ -918,11 +960,11 @@ export const AGENT_MAP_CSS = `
 .amp-node[data-row]{justify-content:flex-start;padding:var(--garage-label-gap,4px) var(--garage-control-gap,8px);border-color:transparent;background:none}
 .amp-node:focus-visible{box-shadow:0 0 0 var(--garage-ring,2px) var(--amp-highlight);border-radius:var(--garage-radius,8px)}
 .amp-node[data-lit]{border-color:var(--amp-highlight)}
-.amp-node[data-sel]{border-color:var(--amp-highlight);background:color-mix(in srgb,var(--amp-highlight) 12%,var(--amp-surface));box-shadow:0 0 0 var(--garage-stroke-hair,1px) var(--amp-highlight)}
+.amp-node[data-sel]{background:color-mix(in srgb,var(--amp-highlight) 12%,var(--amp-surface))}
 .amp-node[data-row][data-lit]{border-color:transparent}
-.amp-node[data-row][data-sel]{box-shadow:inset 0 0 0 var(--garage-stroke-hair,1px) var(--amp-highlight)}
 .amp-node[data-you]:not([data-row]){border-color:var(--amp-text-strong);background:var(--amp-text-strong);color:var(--amp-surface)}
 .amp-node[data-you][data-lit]:not([data-row]){box-shadow:0 0 0 var(--garage-ring,2px) var(--amp-surface),0 0 0 calc(var(--garage-ring,2px) * 2) var(--amp-highlight)}
+.amp-node[data-you][data-lit]:not([data-row]):focus-visible{box-shadow:0 0 0 calc(var(--garage-ring-offset,2px) + var(--garage-ring,2px)) var(--amp-highlight)}
 .amp-line{display:flex;align-items:center;gap:var(--garage-swatch-gap,8px);min-width:0}
 .amp-mark{flex:none;width:12px;height:12px;fill:none;stroke:var(--amp-dot);stroke-width:var(--garage-stroke-line,1.5px);stroke-linecap:round;stroke-linejoin:round}
 .amp-node[data-lit] .amp-mark{stroke:var(--amp-highlight)}
@@ -935,15 +977,18 @@ export const AGENT_MAP_CSS = `
 .amp-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--amp-text-strong)}
 .amp-node:not([data-kind=tool]) .amp-name{font-weight:var(--garage-weight-strong,600)}
 .amp-node[data-you]:not([data-row]) .amp-name{color:var(--amp-surface)}
-.amp-rate{flex:none;color:var(--amp-highlight);white-space:nowrap;font-variant-numeric:tabular-nums}
+.amp-rate{flex:none;color:var(--amp-highlight);white-space:nowrap;animation-timing-function:linear;animation-iteration-count:infinite}
 .amp-node[data-you]:not([data-row]) .amp-rate{color:inherit}
-.amp-tag{flex:none;opacity:var(--garage-tip-note,.6);white-space:nowrap}
+.amp-tag{flex:none;font-weight:var(--garage-weight-strong,600);white-space:nowrap}
+.amp-fit{flex:1 1 0;display:flex;flex-wrap:wrap;min-width:0;height:16px;overflow:hidden}
+.amp-fit::before{content:"";height:100%}
 .amp-end{flex:none;margin-inline-start:auto;color:var(--amp-text-muted);white-space:nowrap;font-variant-numeric:tabular-nums}
 .amp-node[data-row][data-lit] .amp-end{color:var(--amp-highlight)}
-.amp-note{padding-inline-start:calc(12px + var(--garage-swatch-gap,8px));color:var(--amp-text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.amp-node[data-sel] .amp-end{color:var(--amp-text)}
+.amp-node[data-row][data-sel] .amp-end{color:var(--amp-text-strong)}
+.amp-note{padding-inline-start:calc(12px + var(--garage-swatch-gap,8px));color:var(--amp-text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .amp-node[data-kind=lead]:not([data-row]) .amp-note{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;white-space:normal}
 @media (hover:hover){.amp-node:hover:not([data-lit]):not([data-you]){border-color:var(--amp-text-muted)}.amp-node[data-row]:hover:not([data-lit]){border-color:transparent;background:var(--amp-grid)}.amp-you:hover{text-decoration-color:currentColor}}
-.amp-said .amp-by{color:var(--amp-text)}
 .amp-line,.amp-note{position:relative}
 .amp-arrive,.amp-arrive>*{animation-timing-function:linear;animation-iteration-count:infinite}
 .amp-arrive{position:absolute;inset:0;overflow:hidden;border-radius:inherit;pointer-events:none;opacity:0}
@@ -959,6 +1004,7 @@ ${ARRIVE_CSS}
 .amp-play .amp-node[data-new]{animation:amp-rise var(--garage-duration-fade,.35s) var(--garage-ease-settle,cubic-bezier(.22,1,.36,1)) both}
 .amp-play .amp-node[data-late]{animation-delay:var(--garage-delay-late,.6s)}
 .amp-play .amp-pulse[data-new],.amp-play .amp-arrive[data-new]{visibility:hidden}
+.amp-play .amp-rate[data-new]{animation-name:none}
 .amp-play .amp-joint[data-new],.amp-play .amp-edge[data-new],.amp-play .amp-halo [data-new]{animation:amp-fade var(--garage-duration-fade,.35s) var(--garage-ease-settle,cubic-bezier(.22,1,.36,1)) both}
 .amp-play .amp-joint[data-late],.amp-play .amp-edge[data-late],.amp-play .amp-halo [data-late]{animation-delay:var(--garage-delay-late,.6s)}
 @keyframes amp-draw{from{stroke-dasharray:1 1;stroke-dashoffset:1}to{stroke-dasharray:1 1;stroke-dashoffset:0}}
@@ -973,7 +1019,7 @@ ${ARRIVE_CSS}
 @media (prefers-reduced-motion:reduce){
   .amp-pulse,.amp-arrive{display:none}
   .amp-wait .amp-stage{opacity:1}
-  .amp-play .amp-wire[data-new],.amp-play .amp-node[data-new],.amp-play .amp-joint[data-new],.amp-play .amp-edge[data-new],.amp-play .amp-halo [data-new],.amp-ask-body,.amp-turn{animation:none}
+  .amp-play .amp-wire[data-new],.amp-play .amp-node[data-new],.amp-play .amp-joint[data-new],.amp-play .amp-edge[data-new],.amp-play .amp-halo [data-new],.amp-ask-body,.amp-turn,.amp-rate{animation:none}
   .amp-wire,.amp-node,.amp-joint,.amp-edge{transition:none}
 }
 :where(.amp-dark .amp,.amp.amp-dark,.amp-dark .amp-theme,.amp-theme.amp-dark,.dark .amp,.dark .amp-theme){
@@ -985,6 +1031,8 @@ ${ARRIVE_CSS}
 .amp,.amp-theme{--amp-highlight:Highlight!important;--amp-glow-high:Highlight!important;--amp-over:LinkText!important;--amp-dot:CanvasText!important;--amp-axis:CanvasText!important;--amp-grid:GrayText!important;--amp-surface:Canvas!important;--amp-text:CanvasText!important;--amp-text-muted:CanvasText!important;--amp-text-strong:CanvasText!important}
 .amp{forced-color-adjust:none;--garage-dim:1!important;--garage-tip-note:1!important}
 .amp-ask{background:Canvas;outline:var(--garage-stroke-hair,1px) solid CanvasText}
+.amp-ask .amp-badge{background:Canvas;outline:var(--garage-stroke-hair,1px) solid CanvasText}
 .amp-halo,.amp-arrive{display:none}
+.amp-rate{animation:none}
 }
 `;

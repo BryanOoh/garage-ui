@@ -1027,7 +1027,7 @@ export function ColumnChart({ data = NONE, highlight, limit, onLimitChange, form
       {lay && movable && lay.limitY != null && (
         // a slider of its own, outside the drawing screen readers skip
         <span
-          key={run}
+          key={`limit-${run}`}
           className={`cch-y cch-limit-name cch-move cch-late${held ? " cch-pill" : ""}`}
           style={{ top: lay.limitY, insetInlineEnd: w - (lay.L - 8) }}
           role="slider"

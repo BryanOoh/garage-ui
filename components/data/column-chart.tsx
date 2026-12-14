@@ -513,6 +513,19 @@ export function valueAxis(values: readonly number[], limit: number | undefined, 
   return { hi, step, ticks };
 }
 
+/** A round step for moving the limit: 1, 2 or 5 times a power of ten, about a hundredth of the scale. */
+export function limitStep(max: number): number {
+  const raw = max / 100;
+  const p = 10 ** Math.floor(Math.log10(raw));
+  return raw / p >= 5 ? 5 * p : raw / p >= 2 ? 2 * p : p;
+}
+
+/** `v` on the step's grid, between 0 and `max`, without float dust (0.30000000000000004). */
+export function snapLimit(v: number, step: number, max: number): number {
+  const places = Math.max(0, -Math.floor(Math.log10(step)));
+  return +Math.min(max, Math.max(0, Math.round(v / step) * step)).toFixed(places);
+}
+
 /** Decimal places a number is written with: 4.2 has 1, 1.5e-7 has 8. */
 const places = (n: number) => {
   const [m, e = "0"] = String(n).split("e");
@@ -547,18 +560,23 @@ export function layout(opts: {
   limitWord: (amount: string) => string;
   /** The period being read: its name shows like an asked one. */
   active?: number | null;
+  /** The axis to keep, while the limit is dragged. */
+  hold?: ReturnType<typeof valueAxis>;
+  /** Room the limit's name needs past its words: its arrow and its pill, when it can be moved. */
+  grip?: number;
 }) {
-  const { data, marked, limit, width: W, height: H, measure, format, active } = opts;
+  const { data, marked, limit, width: W, height: H, measure, format, active, grip = 0 } = opts;
   const n = data.length;
   const T = 22; // room for a number above the tallest column
   const B = Math.max(T + 1, H - 24);
-  const axis = valueAxis(data.map((d) => d.value).filter(isNum), limit, B - T);
+  const axis = opts.hold ?? valueAxis(data.map((d) => d.value).filter(isNum), limit, B - T);
   const yAt = (v: number) => +(B - (Math.max(0, v) / axis.hi) * (B - T)).toFixed(1);
   const limitY = limit != null ? yAt(limit) : null;
   const limitText = limit != null ? opts.limitWord(format(limit)) : "";
-  // the limit is named in the axis column; ticks its name would touch give way
-  const yTicks = axis.ticks.map((v) => ({ v, y: yAt(v), text: format(v) })).filter((k) => limitY == null || Math.abs(k.y - limitY) >= 14);
-  const L = Math.ceil(Math.max(0, ...yTicks.map((k) => measure(k.text)), limitY != null ? measure(limitText, true) : 0)) + 8;
+  // the limit is named in the axis column; ticks its name would touch give way, and its pill and ring when it can be moved
+  const clear = grip ? 24 : 14;
+  const yTicks = axis.ticks.map((v) => ({ v, y: yAt(v), text: format(v) })).filter((k) => limitY == null || Math.abs(k.y - limitY) >= clear);
+  const L = Math.ceil(Math.max(0, ...yTicks.map((k) => measure(k.text)), limitY != null ? measure(limitText, true) + grip : 0)) + 8;
 
   const slot = n ? (W - L) / n : 0;
   const cw = +Math.max(2, Math.min(56, slot * 0.64)).toFixed(1);
@@ -595,7 +613,7 @@ export function layout(opts: {
     if (!xLabels.some((p) => touches(p, l, 6))) xLabels.push(l);
   }
 
-  return { L, T, B, slot, cw, every, yTicks, cols, values, xLabels, limitY, limitText };
+  return { L, T, B, slot, cw, every, axis, yTicks, cols, values, xLabels, limitY, limitText };
 }
 
 /** The chart in one sentence, for screen readers. Twelve periods or fewer are read in full; more, by their highest and lowest. */
@@ -632,6 +650,8 @@ export type ColumnChartLabels = {
   over: (amount: string) => string;
   under: (amount: string) => string;
   atLimit: string;
+  /** What screen readers call the limit when it can be moved. */
+  moveLimit: string;
   /** Tooltip value of a period with no number. */
   noValue: string;
   /** The sentence screen readers hear for the whole chart. */
@@ -645,6 +665,7 @@ export const COLUMN_CHART_LABELS: ColumnChartLabels = {
   over: (a) => `${a} over the limit`,
   under: (a) => `${a} under the limit`,
   atLimit: "At the limit",
+  moveLimit: "Limit",
   noValue: "No value",
   summary: describe,
   loading: "Column chart. Values are loading.",
@@ -657,6 +678,8 @@ export type ColumnChartProps = {
   highlight?: string | readonly string[];
   /** Draws a line across the chart; the part of a column past it turns red and gets its number. */
   limit?: number;
+  /** Lets the reader move the limit, by dragging its name or its line, or with the arrow keys on its name. Called with the new limit; pass it back as `limit`. */
+  onLimitChange?: (limit: number) => void;
   /** Number format for values, the axis, the limit and gaps. */
   format?: Format;
   /** Your own words: limit name, tooltip lines, screen-reader sentence. */
@@ -747,9 +770,11 @@ function measureIn(font: Font): Measure {
 }
 
 const NONE: Period[] = [];
+// the limit's arrow and the gap after it (12 + 4), and the pill's padding past its words (8)
+const LIMIT_ROOM = 24;
 const BLANK: Period[] = Array.from({ length: 6 }, () => ({ label: "", value: 0 }));
 
-export function ColumnChart({ data = NONE, highlight, limit, format, labels, height = 240, className, replayKey = 0, visual = "solid", status = "ready" }: ColumnChartProps) {
+export function ColumnChart({ data = NONE, highlight, limit, onLimitChange, format, labels, height = 240, className, replayKey = 0, visual = "solid", status = "ready" }: ColumnChartProps) {
   const t = labels ? { ...COLUMN_CHART_LABELS, ...labels } : COLUMN_CHART_LABELS;
   const fmt = format ?? plain;
   const wrap = useRef<HTMLDivElement>(null);
@@ -827,7 +852,44 @@ export function ColumnChart({ data = NONE, highlight, limit, format, labels, hei
   // gray only means "not the one asked about": with none asked about, every column takes the accent
   const none = !data.some((d) => marked.includes(d.label));
   const cur = !loading && active != null && active < n ? active : null;
-  const lay = w > 0 ? layout({ data: shown, marked, limit: lv, width: w, height, measure: measureIn(font), format: fmt, limitWord: t.limit, active: cur }) : null;
+  const movable = lv !== undefined && !!onLimitChange && !loading;
+  // while the limit is dragged the scale holds still, so its name stays under the pointer
+  const [held, setHeld] = useState<ReturnType<typeof valueAxis> | null>(null);
+  const lay = w > 0 ? layout({ data: shown, marked, limit: lv, width: w, height, measure: measureIn(font), format: fmt, limitWord: t.limit, active: cur, hold: held ?? undefined, grip: movable ? LIMIT_ROOM : 0 }) : null;
+  const max = lay?.axis.hi ?? 1;
+  const step = limitStep(max);
+  const moveTo = (v: number) => onLimitChange?.(snapLimit(v, step, max));
+  // the name and the line drag the limit, up and down the plot
+  const grab = movable && lay
+    ? {
+        onPointerDown: (e: PointerEvent<HTMLElement>) => {
+          e.stopPropagation();
+          e.currentTarget.setPointerCapture(e.pointerId);
+          setHeld(lay.axis);
+          setActive(null);
+        },
+        onPointerMove: (e: PointerEvent<HTMLElement>) => {
+          if (held == null) return;
+          e.stopPropagation();
+          const top = wrap.current!.getBoundingClientRect().top;
+          moveTo(((lay.B - (e.clientY - top)) / (lay.B - lay.T)) * max);
+        },
+        onPointerUp: (e: PointerEvent<HTMLElement>) => {
+          e.stopPropagation();
+          setHeld(null);
+        },
+        onPointerCancel: () => setHeld(null),
+      }
+    : {};
+  const limitKey = (e: KeyboardEvent<HTMLSpanElement>) => {
+    const by = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1, PageUp: 10, PageDown: -10 }[e.key];
+    if (by != null) moveTo(lv! + by * step);
+    else if (e.key === "Home") moveTo(0);
+    else if (e.key === "End") moveTo(max);
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
+  };
   const curP = cur != null ? data[cur] : null;
   const curNote = curP && isNum(curP.value) ? limitNote(curP.value, lv, fmt, t) : "";
   const curVal = curP ? (isNum(curP.value) ? fmt(curP.value) : t.noValue) : "";
@@ -935,8 +997,8 @@ export function ColumnChart({ data = NONE, highlight, limit, format, labels, hei
           ))}
           {lay.limitY != null && (
             <>
-              <i className="cch-limit cch-late" style={{ top: lay.limitY, insetInlineStart: lay.L }} />
-              <span className="cch-y cch-limit-name cch-late" style={{ top: lay.limitY, width: lay.L - 8 }}>{lay.limitText}</span>
+              <i {...grab} className={`cch-limit cch-late${movable ? " cch-grab" : ""}`} style={{ top: lay.limitY, insetInlineStart: lay.L }} />
+              {!movable && <span className="cch-y cch-limit-name cch-late" style={{ top: lay.limitY, width: lay.L - 8 }}>{lay.limitText}</span>}
             </>
           )}
           {lay.values.map((v) => (
@@ -961,6 +1023,31 @@ export function ColumnChart({ data = NONE, highlight, limit, format, labels, hei
             </div>
           )}
         </div>
+      )}
+      {lay && movable && lay.limitY != null && (
+        // a slider of its own, outside the drawing screen readers skip
+        <span
+          key={run}
+          className={`cch-y cch-limit-name cch-move cch-late${held ? " cch-pill" : ""}`}
+          style={{ top: lay.limitY, insetInlineEnd: w - (lay.L - 8) }}
+          role="slider"
+          tabIndex={0}
+          aria-label={t.moveLimit}
+          aria-orientation="vertical"
+          aria-valuemin={0}
+          aria-valuemax={max}
+          aria-valuenow={lv}
+          aria-valuetext={fmt(lv!)}
+          onKeyDown={limitKey}
+          onFocus={() => setActive(null)}
+          {...grab}
+        >
+          {/* a two-way arrow says the limit can be dragged */}
+          <svg className="cch-grip" viewBox="0 0 12 12" aria-hidden="true">
+            <path d="M6 1v10M3.5 3.5 6 1l2.5 2.5M3.5 8.5 6 11l2.5-2.5" />
+          </svg>
+          {lay.limitText}
+        </span>
       )}
       <span className="cch-sr" aria-live="polite">
         {byKey && curP ? [`${curP.label}, ${curVal}`, curNote, curP.note].filter(Boolean).join(". ") + "." : ""}
@@ -994,7 +1081,14 @@ export const COLUMN_CHART_CSS = `
 .cch-base{border-top-color:var(--cch-axis)}
 .cch-limit{border-top:var(--garage-stroke-hair,1px) dashed var(--cch-limit)}
 .cch-y{inset-inline-start:0;transform:translateY(-50%);text-align:end;white-space:nowrap;color:var(--cch-text-muted);font-variant-numeric:tabular-nums}
-.cch-plot .cch-limit-name{color:var(--cch-text-strong);font-weight:var(--garage-weight-strong,600);font-variant-numeric:normal}
+.cch .cch-limit-name{color:var(--cch-text-strong);font-weight:var(--garage-weight-strong,600);font-variant-numeric:normal}
+.cch{--cch-grab:12px;--cch-grab-back:-6px;--cch-pill-pad:8px;--cch-pill-block:4px}
+.cch-move{position:absolute;inset-inline-start:auto;display:inline-flex;align-items:center;gap:var(--garage-tip-gap,4px);cursor:ns-resize;touch-action:none;user-select:none;border-radius:12px;outline:none;transition:background-color var(--garage-duration-state,.15s) ease,color var(--garage-duration-state,.15s) ease}
+.cch-limit-name.cch-pill,.cch-move:focus-visible{padding:var(--cch-pill-block) var(--cch-pill-pad);margin-inline-end:calc(0px - var(--cch-pill-pad));background:var(--cch-text-strong);color:var(--cch-surface)}
+.cch-move:focus-visible{box-shadow:0 0 0 var(--garage-ring-offset,2px) var(--cch-surface),0 0 0 calc(var(--garage-ring-offset,2px) + var(--garage-ring,2px)) var(--cch-highlight)}
+.cch-grip{width:12px;height:12px;flex:none;fill:none;stroke:currentColor;stroke-width:var(--garage-stroke-line,1.5px);stroke-linecap:round;stroke-linejoin:round}
+.cch-grab{cursor:ns-resize;touch-action:none}
+.cch-grab::before{content:"";position:absolute;inset-inline:0;height:var(--cch-grab);margin-top:var(--cch-grab-back)}
 .cch-x,.cch-val{text-align:center;white-space:nowrap;color:var(--cch-text-muted)}
 .cch-val{color:var(--cch-text);background:var(--cch-surface);border-radius:var(--garage-radius-mark,4px)}
 .cch-plot .cch-strong{font-weight:var(--garage-weight-strong,600);color:var(--cch-text-strong)}
@@ -1085,6 +1179,6 @@ ${bandCss("cch", "y", 34, "grow")}
 .cch,.cch-theme{--cch-column:CanvasText!important;--cch-highlight:Highlight!important;--cch-over:LinkText!important;--cch-limit:CanvasText!important;--cch-grid:GrayText!important;--cch-axis:CanvasText!important;--cch-surface:Canvas!important;--cch-text:CanvasText!important;--cch-text-muted:CanvasText!important;--cch-text-strong:CanvasText!important;--cch-tip-bg:Canvas!important;--cch-tip-text:CanvasText!important;--cch-tip-border:CanvasText!important;--cch-glow-low:Highlight!important;--cch-glow-mid:Highlight!important;--cch-glow-high:Highlight!important;--cch-glow-spark:Highlight!important;--cch-glow-violet:Highlight!important;--cch-glow-hot:Highlight!important;--cch-glow-flare:LinkText!important;--cch-ramp-deep:Highlight!important;--cch-ramp-low:Highlight!important;--cch-ramp-high:Highlight!important;--cch-ramp-tip:Highlight!important;--cch-sheen-deep:Highlight!important;--cch-sheen-high:Highlight!important;--cch-sheen-tip:Highlight!important;--cch-over-sheen-deep:LinkText!important;--cch-over-sheen-high:LinkText!important;--cch-over-sheen-tip:LinkText!important;--cch-over-deep:LinkText!important;--cch-over-warm:LinkText!important;--cch-over-high:LinkText!important;--cch-over-tip:LinkText!important;--cch-band-lit:Highlight!important;--cch-band-dither:Highlight!important;--cch-band-glow:Highlight!important;--cch-band-over:LinkText!important;--cch-cap-hot:CanvasText!important}
 .cch{forced-color-adjust:none}
 .cch-plot .cch-fx,.cch-plot .cch-solid,.cch-band{display:none}
-.cch-plot .cch-pill{outline:var(--garage-stroke-hair,1px) solid CanvasText}
+.cch-plot .cch-pill,.cch-limit-name.cch-pill,.cch-move:focus-visible{outline:var(--garage-stroke-hair,1px) solid CanvasText}
 }
 `;

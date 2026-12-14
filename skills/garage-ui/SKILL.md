@@ -87,7 +87,7 @@ will be answered with one of these charts, set `chart` to its kind (`bar`, `stac
   data: replace them.
 - Say what the question was about. Most charts take `highlight` (the line chart and the grouped box plot call it
   `focus`): pass what the user asked about and the chart draws it in the accent. Where a chart takes `limit` or
-  `limits`, pass the threshold and the part past it turns red. The bar chart also takes
+  `limits`, pass the threshold and the part past it turns red. The bar and column chart also take
   `onLimitChange`, so the reader can drag the limit to try another threshold. The exact shape of each prop is in llms-full.txt.
   Do not recolour by hand.
 - The bar, column, line and stacked bar chart take `visual`: `"solid"` (the default), `"dither"` or `"glow"`; the Sankey and the funnel take

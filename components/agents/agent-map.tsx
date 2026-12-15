@@ -249,6 +249,8 @@ const JOINT_CHIP = 8;
 const EDGE = 16;
 const EDGE_W = 1;
 const MOVE_MS = 500;
+const PULSE_MS = 1100;
+const FADE_MS = 350;
 const ENTER_MS = 1600;
 
 /** One node as drawn. In the phone layout a node called from two places is drawn twice; `via` is the caller it sits under. */
@@ -446,6 +448,8 @@ export function AgentMap({ nodes = NONE_N, calls = NONE_C, defaultSelected = nul
   const moved = useRef(false);
   const [said, setSaid] = useState("");
   const [phase, setPhase] = useState<"wait" | "play">("wait");
+  const [seen, setSeen] = useState(false);
+  const [time, setTime] = useState<string | null>(null);
   const [clock, setClock] = useState<number | null>(null);
   // what has been drawn, for this play: a node or link not in it yet comes in, its link drawing first
   const [drawn, setDrawn] = useState<{ play: number; keys: ReadonlySet<string> }>({ play: replayKey, keys: new Set() });
@@ -458,15 +462,15 @@ export function AgentMap({ nodes = NONE_N, calls = NONE_C, defaultSelected = nul
     if (!el || !m) return;
     const ro = new ResizeObserver(() => setW(Math.round(m.getBoundingClientRect().width)));
     ro.observe(m);
-    // the entrance plays once the map is in view
+    const pulse = msOf(el, "--garage-duration-pulse", PULSE_MS), move = msOf(el, "--garage-duration-move", MOVE_MS), fade = msOf(el, "--garage-duration-fade", FADE_MS);
+    if (pulse !== PULSE_MS || move !== MOVE_MS || fade !== FADE_MS) setTime(`${pulse}-${move}-${fade}`);
+    // the loops run only while the map is in view, and the entrance plays once a quarter of it is
     const io = new IntersectionObserver(
       ([e]) => {
-        if (e.isIntersecting) {
-          setPhase("play");
-          io.disconnect();
-        }
+        setSeen(e.isIntersecting);
+        if (e.intersectionRatio >= 0.25) setPhase("play");
       },
-      { threshold: 0.25 },
+      { threshold: [0, 0.25] },
     );
     io.observe(el);
     return () => {
@@ -478,7 +482,7 @@ export function AgentMap({ nodes = NONE_N, calls = NONE_C, defaultSelected = nul
   // the times tick once a second while any node has one, unless you pass the clock
   const timed = nodes.some((x) => isNum(x.since));
   useEffect(() => {
-    if (now !== undefined || !timed) return;
+    if (now !== undefined || !timed || !seen) return;
     const tick = () => setClock(Date.now());
     const first = setTimeout(tick, 0);
     const id = setInterval(tick, 1000);
@@ -486,7 +490,7 @@ export function AgentMap({ nodes = NONE_N, calls = NONE_C, defaultSelected = nul
       clearTimeout(first);
       clearInterval(id);
     };
-  }, [now, timed]);
+  }, [now, timed, seen]);
   const at = now ?? clock;
 
   const g = graph(nodes, calls);
@@ -636,7 +640,8 @@ export function AgentMap({ nodes = NONE_N, calls = NONE_C, defaultSelected = nul
     : [];
 
   return (
-    <div ref={root} className={cls}>
+    <div ref={root} className={cls} data-off={!seen || undefined} data-time={time ?? undefined}>
+      {time && <style href={`amp-time-${time}`} precedence="default">{arriveCss(...(time.split("-").map(Number) as [number, number, number]), time)}</style>}
       <style href="amp-agent-map" precedence="default">{AGENT_MAP_CSS}</style>
       <p className="amp-tally">
         {t.running(running)}
@@ -905,25 +910,32 @@ function Mark({ status }: { status: AgentStatus | "you" }) {
 }
 
 // The light a card takes as a call's pulse lands, one set per beat, timed from
-// the landing: it grows from a third of the card to the whole of it over the
-// long duration (.9s) as it settles, stays full for the first 30% of that, and
-// is gone by its end. The dots show as the light reaches them.
-const ARRIVE_CSS = ["whole", "half", "third", "quarter"]
-  .map((w, i) => {
-    const b = i + 1;
-    const at = (s: number) => `${((s / (1.1 * b)) * 100).toFixed(2)}%`;
-    const settle = "animation-timing-function:var(--garage-ease-settle,cubic-bezier(.22,1,.36,1))";
-    return (
-      `@keyframes amp-arrive-${w}{0%,${at(0.27)}{opacity:1}${at(0.9)},to{opacity:0}}` +
-      `@keyframes amp-arrive-glow-${w}{0%{transform:scaleX(.35);${settle}}${at(0.9)},to{transform:none}}` +
-      `@keyframes amp-arrive-dots-${w}{0%{clip-path:inset(0 65% 0 0);${settle}}${at(0.9)},to{clip-path:inset(0)}}` +
-      `@keyframes amp-arrive-ink-${w}{0%,${at(0.27)}{color:var(--amp-text-strong)}${at(0.9)},to{color:var(--amp-highlight)}}` +
-      `.amp-arrive[data-beat="${b}"],.amp-arrive[data-beat="${b}"]>*,.amp-rate[data-beat="${b}"]{animation-duration:calc(var(--garage-duration-pulse,1.1s) * ${b})}` +
-      `.amp-node:not([data-you]) .amp-rate[data-beat="${b}"]{animation-name:amp-arrive-ink-${w}}` +
-      `.amp-arrive[data-beat="${b}"]{animation-name:amp-arrive-${w}}.amp-arrive[data-beat="${b}"] .amp-arrive-glow{animation-name:amp-arrive-glow-${w}}.amp-arrive[data-beat="${b}"] .amp-arrive-dots{animation-name:amp-arrive-dots-${w}}`
-    );
-  })
-  .join("\n");
+// the landing: it grows from a third of the card to the whole of it over
+// duration-move as it settles, stays full until it gets there, then fades over
+// duration-fade. The dots show as the light reaches them.
+/** The arrival's keyframes for a beat of `pulse` ms, growing over `move` ms and fading over `fade` ms. With `time`, scoped to a map whose tokens differ from the defaults. */
+export function arriveCss(pulse: number, move: number, fade: number, time?: string) {
+  const on = time ? `.amp[data-time="${time}"] ` : "";
+  return ["whole", "half", "third", "quarter"]
+    .map((w, i) => {
+      const b = i + 1;
+      const n = time ? `${w}-${time}` : w;
+      const at = (ms: number) => `${((ms / (pulse * b)) * 100).toFixed(2)}%`;
+      const settle = "animation-timing-function:var(--garage-ease-settle,cubic-bezier(.22,1,.36,1))";
+      const ease = "animation-timing-function:ease";
+      return (
+        `@keyframes amp-arrive-${n}{0%,${at(move)}{opacity:1;${ease}}${at(move + fade)},to{opacity:0}}` +
+        `@keyframes amp-arrive-glow-${n}{0%{transform:scaleX(.35);${settle}}${at(move)},to{transform:none}}` +
+        `@keyframes amp-arrive-dots-${n}{0%{clip-path:inset(0 65% 0 0);${settle}}${at(move)},to{clip-path:inset(0)}}` +
+        `@keyframes amp-arrive-ink-${n}{0%,${at(move)}{color:var(--amp-text-strong);${ease}}${at(move + fade)},to{color:var(--amp-highlight)}}` +
+        (time ? "" : `.amp-arrive[data-beat="${b}"],.amp-arrive[data-beat="${b}"]>*,.amp-rate[data-beat="${b}"]{animation-duration:calc(var(--garage-duration-pulse,1.1s) * ${b})}`) +
+        `${on}.amp-node:not([data-you]) .amp-rate[data-beat="${b}"]{animation-name:amp-arrive-ink-${n}}` +
+        `${on}.amp-arrive[data-beat="${b}"]{animation-name:amp-arrive-${n}}${on}.amp-arrive[data-beat="${b}"] .amp-arrive-glow{animation-name:amp-arrive-glow-${n}}${on}.amp-arrive[data-beat="${b}"] .amp-arrive-dots{animation-name:amp-arrive-dots-${n}}`
+      );
+    })
+    .join("\n");
+}
+const ARRIVE_CSS = arriveCss(PULSE_MS, MOVE_MS, FADE_MS);
 
 // One gray for every node and link, the accent for the paths of the node
 // picked, with the glow's light blue (glow-high) for the pulses on them, red
@@ -1018,6 +1030,7 @@ export const AGENT_MAP_CSS = `
 @media (hover:hover){.amp-node:hover:not([data-lit]):not([data-you]){border-color:var(--amp-text-muted)}.amp-node[data-row]:hover:not([data-lit]){border-color:transparent;background:var(--amp-grid)}.amp-you:hover{text-decoration-color:currentColor}}
 .amp-line,.amp-note{position:relative}
 .amp-arrive,.amp-arrive>*{animation-timing-function:linear;animation-iteration-count:infinite}
+.amp[data-off] :is(.amp-pulse,.amp-turn,.amp-rate,.amp-arrive,.amp-arrive>*){animation-play-state:paused}
 .amp-arrive{position:absolute;inset:0;overflow:hidden;border-radius:inherit;pointer-events:none;opacity:0}
 .amp-arrive>*{position:absolute;inset:0;transform-origin:0 50%;animation-delay:inherit}
 .amp-arrive-glow{opacity:var(--garage-dim,.35);background:linear-gradient(to right,var(--amp-text-muted),transparent 85%),radial-gradient(at 0 50%,var(--amp-text-muted),transparent 50%)}

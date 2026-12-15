@@ -510,12 +510,12 @@ export function niceStep(span: number, count: number): number {
   return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 2.5 ? 2.5 : m <= 5 ? 5 : 10) * p;
 }
 
-/** The value axis: from zero (lower for negative data) to a round number past every value and the limit.
+/** The value axis: from `from` (zero by default, lower when a value or the limit is lower) to a round number past every value and the limit.
  *  One tick per 40px of plot height, five at most. */
-export function valueAxis(values: readonly number[], limit: number | undefined, plotH: number) {
+export function valueAxis(values: readonly number[], limit: number | undefined, plotH: number, from = 0) {
   const all = limit != null ? [...values, limit] : values;
-  const lo0 = Math.min(0, ...all);
-  let hi0 = Math.max(0, ...all);
+  const lo0 = Math.min(from, ...all);
+  let hi0 = Math.max(from, ...all);
   if (hi0 === lo0) hi0 = lo0 + 1;
   const count = Math.max(1, Math.min(5, Math.floor(plotH / 40)));
   const step = niceStep(hi0 - lo0, count);
@@ -581,6 +581,55 @@ export function decimalsOf(values: readonly number[]): number {
 /** Formats a number; step is the axis step, so a default can match its decimals. */
 type Format = (v: number, place: "axis" | "label", step: number) => string;
 
+/**
+ * Monotone slopes through each run of values (Steffen's method, as in d3's curveMonotoneX). The curve between two points
+ * stays within the range they span, so it never shows a high, a low or a crossing of the limit that no point has.
+ */
+export function slopes(xs: readonly number[], ys: readonly (number | null)[]): number[] {
+  const m = xs.map(() => 0);
+  const run: number[] = [];
+  const close = () => {
+    const n = run.length;
+    if (n > 1) {
+      const s = run.slice(1).map((j, k) => (ys[j]! - ys[run[k]]!) / (xs[j] - xs[run[k]] || 1));
+      for (let k = 1; k < n - 1; k++) {
+        const [h0, h1] = [xs[run[k]] - xs[run[k - 1]], xs[run[k + 1]] - xs[run[k]]];
+        const p = (s[k - 1] * h1 + s[k] * h0) / (h0 + h1 || 1);
+        m[run[k]] = (Math.sign(s[k - 1]) + Math.sign(s[k])) * Math.min(Math.abs(s[k - 1]), Math.abs(s[k]), Math.abs(p) / 2);
+      }
+      m[run[0]] = n > 2 ? (3 * s[0] - m[run[1]]) / 2 : s[0];
+      m[run[n - 1]] = n > 2 ? (3 * s[n - 2] - m[run[n - 2]]) / 2 : s[0];
+    }
+    run.length = 0;
+  };
+  ys.forEach((y, i) => (y == null ? close() : run.push(i)));
+  close();
+  return m;
+}
+
+/** The curve from point i to point j, a cubic with its handles a third of the way along, leaving at slope a and arriving at slope b. */
+const curveTo = (xs: readonly number[], ys: readonly (number | null)[], i: number, j: number, a: number, b: number) => {
+  const h = (xs[j] - xs[i]) / 3;
+  return `C${+(xs[i] + h).toFixed(1)},${+(ys[i]! + a * h).toFixed(1)} ${+(xs[j] - h).toFixed(1)},${+(ys[j]! - b * h).toFixed(1)} ${xs[j]},${ys[j]}`;
+};
+
+/** Each run of values as one curve; a gap starts a new one. */
+function curvePath(xs: readonly number[], ys: readonly (number | null)[]): string {
+  const m = slopes(xs, ys);
+  return ys.map((y, i) => (y == null ? "" : i > 0 && ys[i - 1] != null ? curveTo(xs, ys, i - 1, i, m[i - 1], m[i]) : `M${xs[i]},${y}`)).join("");
+}
+
+/** Where the curve is at x, or null outside the line or over a gap. */
+export function curveAt(xs: readonly number[], ys: readonly (number | null)[], m: readonly number[], x: number): number | null {
+  let i = 0;
+  while (i < xs.length - 2 && xs[i + 1] < x) i++;
+  const [a, b] = [ys[i], ys[i + 1]];
+  if (a == null || b == null || x < xs[i] || x > xs[i + 1]) return null;
+  const h = xs[i + 1] - xs[i] || 1;
+  const t = (x - xs[i]) / h;
+  return (2 * t ** 3 - 3 * t ** 2 + 1) * a + (t ** 3 - 2 * t ** 2 + t) * h * m[i] + (3 * t ** 2 - 2 * t ** 3) * b + (t ** 3 - t ** 2) * h * m[i + 1];
+}
+
 export type EndLabel = { key: string; series: number; name: string; value: string; y: number; px: number; py: number };
 
 /** Where everything goes for a given size. Pure, so it is tested without a browser. */
@@ -596,15 +645,16 @@ export function layout(opts: {
   /** The last point is still being counted: its segment is drawn apart, dashed. */
   partialLast?: boolean;
   events?: readonly ChartEvent[];
+  axisMin?: number;
 }) {
-  const { x, series, limit, width: W, height: H, measure, format, limitWord, partialLast = false } = opts;
+  const { x, series, limit, width: W, height: H, measure, format, limitWord, partialLast = false, axisMin = 0 } = opts;
   const n = x.length;
   const marks = eventsAt(x, opts.events);
   // events get a band of their own above the plot, for their names
   const T = marks.length ? 28 : 10;
   const B = Math.max(T + 1, H - 30);
   const values = series.flatMap((s) => s.values.filter(isNum));
-  const axis = valueAxis(values, limit?.value, B - T);
+  const axis = valueAxis(values, limit?.value, B - T, axisMin);
   const yAt = (v: number) => +(B - ((v - axis.lo) / (axis.hi - axis.lo)) * (B - T)).toFixed(1);
   const yTicks = axis.ticks.map((v) => ({ v, y: yAt(v), text: format(v, "axis", axis.step) }));
   const L = Math.max(...yTicks.map((t) => measure(t.text)), 0) + 10;
@@ -642,21 +692,18 @@ export function layout(opts: {
     .map((t) => ({ i: t.i, text: t.text, x: Math.min(Math.max(xAt(t.i), t.w / 2), W - t.w / 2) }));
 
   const cut = partialLast && n > 1 ? n - 1 : n;
-  const paths = series.map((s) => {
-    let d = "";
-    let pen = false;
-    s.values.slice(0, cut).forEach((v, i) => {
-      if (!isNum(v)) return void (pen = false);
-      d += `${pen ? "L" : "M"}${xAt(i)},${yAt(v)}`;
-      pen = true;
-    });
-    return d;
-  });
-  // the segment into a point still being counted
-  const tails = series.map((s) => {
-    const a = s.values[n - 2];
-    const b = s.values[n - 1];
-    return cut < n && isNum(a) && isNum(b) ? `M${xAt(n - 2)},${yAt(a)}L${xAt(n - 1)},${yAt(b)}` : "";
+  const xs = x.map((_, i) => xAt(i));
+  const counted = series.map((s) => s.values.map((v, i) => (isNum(v) && i < cut ? yAt(v) : null)));
+  const paths = counted.map((ys) => curvePath(xs, ys));
+  // the segment into a point still being counted: it leaves at the line's own slope, unless that would bend it back
+  const tails = series.map((s, k) => {
+    const [a, b] = [s.values[n - 2], s.values[n - 1]];
+    if (cut === n || !isNum(a) || !isNum(b)) return "";
+    const ys = [yAt(a), yAt(b)];
+    const sl = (ys[1] - ys[0]) / (xs[n - 1] - xs[n - 2] || 1);
+    const m = slopes(xs, counted[k])[n - 2];
+    const t0 = m * sl > 0 ? Math.sign(sl) * Math.min(Math.abs(m), 3 * Math.abs(sl)) : 0;
+    return `M${xs[n - 2]},${ys[0]}${curveTo([xs[n - 2], xs[n - 1]], ys, 0, 1, t0, (3 * sl - t0) / 2)}`;
   });
 
   // each event's name starts beside its line and stops before the next one
@@ -758,6 +805,8 @@ export type LineChartProps = {
   partialLast?: boolean;
   /** Things that happened at an x point, drawn as a thin line with the name above: a release, a data change. */
   events?: readonly ChartEvent[];
+  /** Where the value axis starts. 0 by default; it still goes lower when a value or the limit does. */
+  axisMin?: number;
   /** Number format; place is "axis" or "label". Defaults to the decimals your data has. */
   format?: (v: number, place: "axis" | "label") => string;
   /** Your own words for the chart: limit name, tooltip note, screen-reader sentence. */
@@ -790,16 +839,10 @@ function lineCells(look: "dither" | "glow", xs: readonly number[], ys: readonly 
     const at = ys.flatMap((y, i) => (y == null ? [] : [i]));
     if (at.length < 2) return null;
     const x0 = Math.ceil(xs[at[0]]);
-    const lineAt = (x: number) => {
-      let i = 0;
-      while (i < xs.length - 2 && xs[i + 1] < x) i++;
-      const [a, b] = [ys[i], ys[i + 1]];
-      if (a == null || b == null || x < xs[i] || x > xs[i + 1]) return null;
-      return a + ((b - a) * (x - xs[i])) / (xs[i + 1] - xs[i] || 1);
-    };
+    const m = slopes(xs, ys);
     // 1px under the line, so a cell never shows above its stroke
     const reach = (c: number) => {
-      const y = lineAt(x0 + c);
+      const y = curveAt(xs, ys, m, x0 + c);
       return y == null ? -1 : base - y - 1;
     };
     const across = Math.floor(xs[at[at.length - 1]]) - x0;
@@ -819,20 +862,13 @@ function LineCells({ look, xs, ys, base, id, delay }: { look: "dither" | "glow";
   }, [look, key, id, delay]);
 }
 
-/** Where the line is at x, between the values around it. */
-const lineAt = (xs: readonly number[], ys: readonly (number | null)[], at: readonly number[], x: number) => {
-  let k = 0;
-  while (k < at.length - 2 && xs[at[k + 1]] < x) k++;
-  const [i, j] = [at[k], at[k + 1]];
-  return ys[i]! + ((ys[j]! - ys[i]!) * (x - xs[i])) / (xs[j] - xs[i] || 1);
-};
-
 /** The area under a line down to `base`, one shape per run of values, so a gap stays empty. */
 function areaPath(xs: readonly number[], ys: readonly (number | null)[], base: number) {
+  const m = slopes(xs, ys);
   let d = "";
   let runAt: number[] = [];
   const close = () => {
-    if (runAt.length > 1) d += `M${xs[runAt[0]]},${base}${runAt.map((i) => `L${xs[i]},${ys[i]}`).join("")}L${xs[runAt[runAt.length - 1]]},${base}Z`;
+    if (runAt.length > 1) d += `M${xs[runAt[0]]},${base}L${xs[runAt[0]]},${ys[runAt[0]]}${runAt.slice(1).map((i) => curveTo(xs, ys, i - 1, i, m[i - 1], m[i])).join("")}L${xs[runAt[runAt.length - 1]]},${base}Z`;
     runAt = [];
   };
   ys.forEach((y, i) => (y == null ? close() : runAt.push(i)));
@@ -885,6 +921,7 @@ function LineSolid({ xs, ys, base, id }: { xs: readonly number[]; ys: readonly (
   const pw = x1 - x0;
   const top = Math.min(...at.map((i) => ys[i]!));
   const d = areaPath(xs, ys, base);
+  const m = slopes(xs, ys);
   const colour = bandColour("lnc").lit;
   const box = { x: x0, y: top, width: pw, height: base - top };
   return (
@@ -907,7 +944,7 @@ function LineSolid({ xs, ys, base, id }: { xs: readonly number[]; ys: readonly (
         <mask id={`${id}q`} maskUnits="userSpaceOnUse" {...box}><rect {...box} fill={`url(#${id}w)`} /></mask>
         {BANDS.lit.map(([u, share, cap, name, alpha, tilt], k) => {
           const [cx, ang, half] = [x0 + u * pw, -0.95 + tilt * 2, Math.min(cap * 1.2, pw * share)];
-          const [cy, dx, dy] = [lineAt(xs, ys, at, cx), Math.cos(ang), Math.sin(ang)];
+          const [cy, dx, dy] = [curveAt(xs, ys, m, cx) ?? top, Math.cos(ang), Math.sin(ang)];
           const a = name === "deep" ? `calc(${alpha * 0.8} * var(--lnc-deep-bands))` : alpha * 0.8;
           return (
             <linearGradient key={k} id={`${id}k${k}`} gradientUnits="userSpaceOnUse" x1={cx - dy * half} y1={cy + dx * half} x2={cx + dy * half} y2={cy - dx * half}>
@@ -1026,7 +1063,7 @@ function useGlide(target: Model, still: boolean, el: { current: Element | null }
   return still ? target : shown;
 }
 
-export function LineChart({ x, series, focus, limit, partialLast = false, events, format, labels, height = 240, className, replayKey = 0, visual = "solid", status = "ready" }: LineChartProps) {
+export function LineChart({ x, series, focus, limit, partialLast = false, events, axisMin, format, labels, height = 240, className, replayKey = 0, visual = "solid", status = "ready" }: LineChartProps) {
   const t = labels ? { ...LINE_CHART_LABELS, ...labels } : LINE_CHART_LABELS;
   const wrap = useRef<HTMLDivElement>(null);
   const tipBox = useRef<HTMLDivElement>(null);
@@ -1119,7 +1156,7 @@ export function LineChart({ x, series, focus, limit, partialLast = false, events
   const n = x.length;
   const fmt: Format = (v, place, step) => (format ? format(v, place) : v.toFixed(place === "axis" ? decimalsOf([step]) : labelDp));
   const f = (v: number) => fmt(v, "label", 1);
-  const lay = w > 0 ? layout({ x, series: m.series, limit: m.limit, width: w, height, measure, format: fmt, limitWord: t.limit, partialLast, events }) : null;
+  const lay = w > 0 ? layout({ x, series: m.series, limit: m.limit, width: w, height, measure, format: fmt, limitWord: t.limit, partialLast, events, axisMin: isNum(axisMin) ? axisMin : undefined }) : null;
   const label = loading ? t.loading : t.summary(x, series, target.limit, f, partialLast, { events, limitWord: t.limit });
   const eventAt = new Map(eventsAt(x, events).map((e) => [e.i, e.label]));
 

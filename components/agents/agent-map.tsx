@@ -1,7 +1,7 @@
 "use client";
 // Agent map · MIT License with Commons Clause · (c) 2026 Bryan Oh · https://ui.bryangarage.dev/components/agent-map
 
-import { Fragment, useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { Fragment, useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 
 export type AgentStatus = "running" | "waiting" | "idle" | "done" | "failed";
 export type AgentKind = "lead" | "agent" | "tool";
@@ -116,44 +116,22 @@ export const beat = (perMinute: number, busiest: number) => {
 /** How far into its beat a link's pulses start, in pulse lengths, so links side by side do not pulse together. */
 const lag = (i: number, b: number) => (i * 0.37) % b;
 
-// The dither of the light a card takes when a call comes in: 2px squares on a
-// 3px grid, kept where a 4x4 Bayer threshold falls under the density, which runs
-// as on a bar, 0.65 at the edge the call comes in by to 1 four fifths of the way
-// across on a 1.6 power curve, and none past it.
+// The light a card takes when a call comes in is the Permission request's: 2px
+// squares on a 3px grid, kept where a 4x4 Bayer threshold falls under the
+// density, which is highest at the edge the call comes in by and thins to an
+// eighth at the far one. On the picked path they run the ramp turned round,
+// palest where they are densest. One path per threshold step, 0 to 15, so the
+// light can arrive and leave a step at a time.
 const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
-const dotCache = new Map<string, string>();
-export function arrivalDots(w: number, h: number) {
-  const key = `${w}x${h}`;
-  let d = dotCache.get(key);
-  if (d == null) {
-    d = "";
-    for (let y = 0, j = 0; y + 2 <= h; y += 3, j++)
-      for (let x = 0, i = 0; x + 2 <= w; x += 3, i++)
-        if (x + 2 <= w * 0.8 && 0.65 + 0.35 * Math.pow((x + 1) / (w * 0.8), 1.6) > (BAYER[(j % 4) * 4 + (i % 4)] + 0.5) / 16) d += `M${x} ${y}h2v2h-2z`;
-    dotCache.set(key, d);
-  }
+export function lightSteps(w: number, h: number) {
+  const d = BAYER.map(() => "");
+  for (let y = 0, j = 0; y + 2 <= h; y += 3, j++)
+    for (let x = 0, i = 0; x + 2 <= w; x += 3, i++) {
+      const step = BAYER[(j % 4) * 4 + (i % 4)];
+      if (0.12 + 0.73 * Math.pow(1 - x / w, 1.3) > (step + 0.5) / 16) d[step] += `M${x} ${y}h2v2h-2z`;
+    }
   return d;
 }
-
-/** Where dither takes each step of the shared ramp, as on a bar: the cyan pulled in to 85%, so the pale tip gets room. */
-const DITHER = [[0, "ramp-deep"], [0.35, "ramp-low"], [0.65, "highlight"], [0.85, "ramp-high"], [1, "ramp-tip"]] as const;
-const blend = (a: string, b: string, t: number) => (t <= 0 ? a : t >= 1 ? b : `color-mix(in oklab, ${a}, ${b} ${+(t * 100).toFixed(1)}%)`);
-/** The lit light's dither ramp, the bar chart's: all five steps, in sixteenths, as hard stops from the edge a call comes in by. */
-export function ditherStops(): [number, string][] {
-  const v = (n: string) => `var(--amp-${n})`;
-  const out: [number, string][] = [];
-  for (let k = 0; k <= 16; k++) {
-    const g = k / 16;
-    let i = 0;
-    while (i < DITHER.length - 2 && g > DITHER[i + 1][0]) i++;
-    const [a, ca] = DITHER[i], [b, cb] = DITHER[i + 1];
-    const c = blend(v(ca), v(cb), (g - a) / (b - a));
-    out.push([Math.max(0, (k - 0.5) / 16), c], [Math.min(1, (k + 0.5) / 16), c]);
-  }
-  return out;
-}
-
-const RAMP_STOPS = ditherStops();
 
 const WIRE_MIN = 1;
 const WIRE_MAX = 4;
@@ -250,7 +228,6 @@ const EDGE = 16;
 const EDGE_W = 1;
 const MOVE_MS = 500;
 const PULSE_MS = 1100;
-const FADE_MS = 350;
 const ENTER_MS = 1600;
 
 /** One node as drawn. In the phone layout a node called from two places is drawn twice; `via` is the caller it sits under. */
@@ -462,8 +439,8 @@ export function AgentMap({ nodes = NONE_N, calls = NONE_C, defaultSelected = nul
     if (!el || !m) return;
     const ro = new ResizeObserver(() => setW(Math.round(m.getBoundingClientRect().width)));
     ro.observe(m);
-    const pulse = msOf(el, "--garage-duration-pulse", PULSE_MS), move = msOf(el, "--garage-duration-move", MOVE_MS), fade = msOf(el, "--garage-duration-fade", FADE_MS);
-    if (pulse !== PULSE_MS || move !== MOVE_MS || fade !== FADE_MS) setTime(`${pulse}-${move}-${fade}`);
+    const pulse = msOf(el, "--garage-duration-pulse", PULSE_MS), move = msOf(el, "--garage-duration-move", MOVE_MS);
+    if (pulse !== PULSE_MS || move !== MOVE_MS) setTime(`${pulse}-${move}`);
     // the loops run only while the map is in view, and the entrance plays once a quarter of it is
     const io = new IntersectionObserver(
       ([e]) => {
@@ -641,7 +618,7 @@ export function AgentMap({ nodes = NONE_N, calls = NONE_C, defaultSelected = nul
 
   return (
     <div ref={root} className={cls} data-off={!seen || undefined} data-time={time ?? undefined}>
-      {time && <style href={`amp-time-${time}`} precedence="default">{arriveCss(...(time.split("-").map(Number) as [number, number, number]), time)}</style>}
+      {time && <style href={`amp-time-${time}`} precedence="default">{arriveCss(...(time.split("-").map(Number) as [number, number]), time)}</style>}
       <style href="amp-agent-map" precedence="default">{AGENT_MAP_CSS}</style>
       <p className="amp-tally">
         {t.running(running)}
@@ -779,7 +756,7 @@ export function AgentMap({ nodes = NONE_N, calls = NONE_C, defaultSelected = nul
               const inc = row ? undefined : wires.filter((x) => x.call.to === b.name && beat(x.call.perMinute, busiest)).sort((p, q) => q.call.perMinute - p.call.perMinute)[0];
               const incBeat = inc ? beat(inc.call.perMinute, busiest) : 0;
               // a pulse's head reaches the far end 79% of the way through its run (ease-in-out over the dash and the link)
-              const landing = inc ? { animationDelay: `calc(var(--garage-duration-pulse,1.1s) * ${(0.79 - lag(wires.indexOf(inc), incBeat)).toFixed(2)})` } : undefined;
+              const landing = inc ? ({ animationDelay: `calc(var(--garage-duration-pulse,1.1s) * ${(0.79 - lag(wires.indexOf(inc), incBeat)).toFixed(2)})`, "--amp-at": `calc(var(--garage-duration-pulse,1.1s) * ${(0.79 - lag(wires.indexOf(inc), incBeat)).toFixed(2)})` } as CSSProperties) : undefined;
               const incNew = inc ? isNew(callKey(inc.call)) || undefined : undefined;
               // the rate turns to ink while the light is under it, so it stays readable, then back to the accent
               const rate = link ? (
@@ -822,14 +799,22 @@ export function AgentMap({ nodes = NONE_N, calls = NONE_C, defaultSelected = nul
                     >
                       <span className="amp-arrive-glow" />
                       <span className="amp-arrive-dots">
-                        <svg width={b.w} height={b.h}>
-                          {lit.calls.has(inc.call) && (
-                            <linearGradient id={`${blur}r${i}`} gradientUnits="userSpaceOnUse" x1={0} x2={b.w * 0.8} y1={0} y2={0}>
-                              {RAMP_STOPS.map(([at, c], k) => <stop key={k} offset={at} stopColor={c} />)}
+                        {lit.calls.has(inc.call) && (
+                          <svg className="amp-ramp" width="0" height="0">
+                            <linearGradient id={`${blur}r${i}`} gradientUnits="userSpaceOnUse" x1={b.w} x2={0} y1={0} y2={0}>
+                              {(["ramp-deep", "ramp-low", "highlight", "ramp-high", "ramp-tip"] as const).map((c, k) => <stop key={k} offset={[0, 0.35, 0.65, 0.85, 1][k]} stopColor={`var(--amp-${c})`} />)}
                             </linearGradient>
-                          )}
-                          <path d={arrivalDots(b.w, b.h)} fill={lit.calls.has(inc.call) ? `url(#${blur}r${i})` : undefined} />
-                        </svg>
+                          </svg>
+                        )}
+                        {lightSteps(b.w, b.h).map((d, k) => (
+                          <span key={k} className="amp-step" style={{ "--amp-k": k } as CSSProperties}>
+                            <span className="amp-leave">
+                              <svg width={b.w} height={b.h}>
+                                <path d={d} fill={lit.calls.has(inc.call) ? `url(#${blur}r${i})` : undefined} />
+                              </svg>
+                            </span>
+                          </span>
+                        ))}
                       </span>
                     </span>
                   )}
@@ -911,10 +896,11 @@ function Mark({ status }: { status: AgentStatus | "you" }) {
 
 // The light a card takes as a call's pulse lands, one set per beat, timed from
 // the landing: it grows from a third of the card to the whole of it over
-// duration-move as it settles, stays full until it gets there, then fades over
-// duration-fade. The dots show as the light reaches them.
-/** The arrival's keyframes for a beat of `pulse` ms, growing over `move` ms and fading over `fade` ms. With `time`, scoped to a map whose tokens differ from the defaults. */
-export function arriveCss(pulse: number, move: number, fade: number, time?: string) {
+// duration-move as it settles, each threshold step's front a little behind the
+// one before, then leaves by its back edge over duration-move again, its last
+// dots going a step at a time, as the Permission request's light does.
+/** The arrival's keyframes for a beat of `pulse` ms, growing over `move` ms and then leaving by its back edge over `move` ms. With `time`, scoped to a map whose tokens differ from the defaults. */
+export function arriveCss(pulse: number, move: number, time?: string) {
   const on = time ? `.amp[data-time="${time}"] ` : "";
   return ["whole", "half", "third", "quarter"]
     .map((w, i) => {
@@ -924,18 +910,18 @@ export function arriveCss(pulse: number, move: number, fade: number, time?: stri
       const settle = "animation-timing-function:var(--garage-ease-settle,cubic-bezier(.22,1,.36,1))";
       const ease = "animation-timing-function:ease";
       return (
-        `@keyframes amp-arrive-${n}{0%,${at(move)}{opacity:1;${ease}}${at(move + fade)},to{opacity:0}}` +
-        `@keyframes amp-arrive-glow-${n}{0%{transform:scaleX(.35);${settle}}${at(move)},to{transform:none}}` +
-        `@keyframes amp-arrive-dots-${n}{0%{clip-path:inset(0 65% 0 0);${settle}}${at(move)},to{clip-path:inset(0)}}` +
-        `@keyframes amp-arrive-ink-${n}{0%,${at(move)}{color:var(--amp-text-strong);${ease}}${at(move + fade)},to{color:var(--amp-highlight)}}` +
-        (time ? "" : `.amp-arrive[data-beat="${b}"],.amp-arrive[data-beat="${b}"]>*,.amp-rate[data-beat="${b}"]{animation-duration:calc(var(--garage-duration-pulse,1.1s) * ${b})}`) +
+        `@keyframes amp-arrive-${n}{0%,to{opacity:1}}` +
+        `@keyframes amp-arrive-glow-${n}{0%{transform:scaleX(.3);clip-path:inset(0);${settle}}${at(move)}{transform:none;clip-path:inset(0);${ease}}${at(move * 2)},to{transform:none;clip-path:inset(0 0 0 100%)}}` +
+        `@keyframes amp-step-${n}{0%{clip-path:inset(0 calc(70% - var(--amp-lag)) 0 0);${settle}}${at(move)},to{clip-path:inset(0)}}` +`@keyframes amp-leave-${n}{0%,${at(move)}{clip-path:inset(0);${ease}}${at(move * 2)},to{clip-path:inset(0 0 0 100%)}}` +`@keyframes amp-cut-${n}{0%,${at(move * 1.73)}{opacity:1}${at(move * 1.73 + 20)},to{opacity:0}}` +
+        `@keyframes amp-arrive-ink-${n}{0%,${at(move)}{color:var(--amp-text-strong);${ease}}${at(move * 2)},to{color:var(--amp-highlight)}}` +
+        (time ? "" : `.amp-arrive[data-beat="${b}"],.amp-arrive[data-beat="${b}"] *,.amp-rate[data-beat="${b}"]{animation-duration:calc(var(--garage-duration-pulse,1.1s) * ${b})}`) +
         `${on}.amp-node:not([data-you]) .amp-rate[data-beat="${b}"]{animation-name:amp-arrive-ink-${n}}` +
-        `${on}.amp-arrive[data-beat="${b}"]{animation-name:amp-arrive-${n}}${on}.amp-arrive[data-beat="${b}"] .amp-arrive-glow{animation-name:amp-arrive-glow-${n}}${on}.amp-arrive[data-beat="${b}"] .amp-arrive-dots{animation-name:amp-arrive-dots-${n}}`
+        `${on}.amp-arrive[data-beat="${b}"]{animation-name:amp-arrive-${n}}${on}.amp-arrive[data-beat="${b}"] .amp-arrive-glow{animation-name:amp-arrive-glow-${n}}${on}.amp-arrive[data-beat="${b}"] .amp-step{animation-name:amp-step-${n}}${on}.amp-arrive[data-beat="${b}"] .amp-leave{animation-name:amp-leave-${n},amp-cut-${n}}`
       );
     })
     .join("\n");
 }
-const ARRIVE_CSS = arriveCss(PULSE_MS, MOVE_MS, FADE_MS);
+const ARRIVE_CSS = arriveCss(PULSE_MS, MOVE_MS);
 
 // One gray for every node and link, the accent for the paths of the node
 // picked, with the glow's light blue (glow-high) for the pulses on them, red
@@ -1029,14 +1015,15 @@ export const AGENT_MAP_CSS = `
 .amp-node[data-kind=lead]:not([data-row]) .amp-note{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;white-space:normal}
 @media (hover:hover){.amp-node:hover:not([data-lit]):not([data-you]){border-color:var(--amp-text-muted)}.amp-node[data-row]:hover:not([data-lit]){border-color:transparent;background:var(--amp-grid)}.amp-you:hover{text-decoration-color:currentColor}}
 .amp-line,.amp-note{position:relative}
-.amp-arrive,.amp-arrive>*{animation-timing-function:linear;animation-iteration-count:infinite}
-.amp[data-off] :is(.amp-pulse,.amp-turn,.amp-rate,.amp-arrive,.amp-arrive>*){animation-play-state:paused}
+.amp-arrive,.amp-arrive *{animation-timing-function:linear;animation-iteration-count:infinite}
+.amp[data-off] :is(.amp-pulse,.amp-turn,.amp-rate,.amp-arrive,.amp-arrive *){animation-play-state:paused}
 .amp-arrive{position:absolute;inset:0;overflow:hidden;border-radius:inherit;pointer-events:none;opacity:0}
 .amp-arrive>*{position:absolute;inset:0;transform-origin:0 50%;animation-delay:inherit}
 .amp-arrive-glow{opacity:var(--garage-dim,.35);background:linear-gradient(to right,var(--amp-text-muted),transparent 85%),radial-gradient(at 0 50%,var(--amp-text-muted),transparent 50%)}
-.amp-arrive[data-lit] .amp-arrive-glow{display:none}
+.amp-step,.amp-leave{position:absolute;inset:0}.amp-step{--amp-lag:calc((15 - var(--amp-k)) * 1.6px);animation-delay:var(--amp-at)}.amp-leave{animation-delay:calc(var(--amp-at) + var(--amp-k) * 26ms)}.amp-ramp{position:absolute}
+.amp-arrive[data-lit] .amp-arrive-glow{background:linear-gradient(to right,var(--amp-ramp-high),var(--amp-highlight) 30%,color-mix(in srgb,var(--amp-ramp-deep) 55%,transparent) 65%,transparent),radial-gradient(at 0 50%,var(--amp-ramp-tip),transparent 45%)}
 .amp-arrive-dots svg{display:block;fill:var(--amp-text-muted);opacity:var(--garage-tip-note,.6);filter:drop-shadow(0 0 2px var(--amp-text-muted))}
-.amp-arrive[data-lit] .amp-arrive-dots svg{filter:none}
+.amp-arrive[data-lit] .amp-arrive-dots svg{filter:drop-shadow(0 0 2px var(--amp-highlight))}
 ${ARRIVE_CSS}
 .amp-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .amp-wait .amp-stage{opacity:0}

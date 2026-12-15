@@ -20,8 +20,12 @@ function pxOf(el: Element | null, name: string, fallback: number): number {
   return Number.isFinite(n) ? n : fallback;
 }
 
-/** Moves the tooltip beside the mouse pointer (`at`, in client pixels), inside `chart`. With no pointer (a tap, a key) it stays on its target. */
-function followPointer(chart: HTMLElement | null, tip: HTMLElement | null, at: { x: number; y: number } | null) {
+/**
+ * Moves the tooltip beside the mouse pointer (`at`, in client pixels), inside `chart`. Where it would reach below `floor`
+ * (the plot's bottom in the drawing's pixels) it slides up beside the pointer, so it covers neither the x labels and the
+ * pill under the point nor the line. With no pointer (a tap, a key) it stays on its target.
+ */
+function followPointer(chart: HTMLElement | null, tip: HTMLElement | null, at: { x: number; y: number } | null, floor?: number) {
   if (!tip) return;
   if (!chart || !at) return void delete tip.dataset.follow;
   tip.dataset.follow = "";
@@ -29,6 +33,8 @@ function followPointer(chart: HTMLElement | null, tip: HTMLElement | null, at: {
   const parent = tip.offsetParent ?? chart;
   const o = parent.getBoundingClientRect();
   const p = tipAtPointer({ x: at.x - c.left, y: at.y - c.top }, { w: tip.offsetWidth, h: tip.offsetHeight }, { w: c.width, h: c.height }, pxOf(tip, "--garage-tip-offset", 12));
+  const svg = floor == null ? null : chart.querySelector(":scope > svg");
+  if (svg && floor != null) p.y = Math.max(0, Math.min(p.y, svg.getBoundingClientRect().top - c.top + floor - tip.offsetHeight));
   const left = p.x + c.left - o.left - parent.clientLeft;
   // --tip-x is an inline-start offset, so on a right-to-left page it counts from the right
   const rtl = getComputedStyle(tip).direction === "rtl";
@@ -1069,11 +1075,6 @@ export function LineChart({ x, series, focus, limit, partialLast = false, events
   const tipBox = useRef<HTMLDivElement>(null);
   // the tooltip follows a mouse pointer; a tap or a key puts it back on its target
   const mouse = useRef<{ x: number; y: number } | null>(null);
-  const follow = (e: PointerEvent) => {
-    mouse.current = e.pointerType === "mouse" && e.type !== "pointerleave" ? { x: e.clientX, y: e.clientY } : null;
-    followPointer(wrap.current, tipBox.current, mouse.current);
-  };
-  useLayoutEffect(() => followPointer(wrap.current, tipBox.current, mouse.current));
   const uid = useId().replace(/[^a-zA-Z0-9]/g, "");
   const fx = visual === "solid" ? null : visual;
   const [font, setFont] = useState(FONT);
@@ -1157,6 +1158,11 @@ export function LineChart({ x, series, focus, limit, partialLast = false, events
   const fmt: Format = (v, place, step) => (format ? format(v, place) : v.toFixed(place === "axis" ? decimalsOf([step]) : labelDp));
   const f = (v: number) => fmt(v, "label", 1);
   const lay = w > 0 ? layout({ x, series: m.series, limit: m.limit, width: w, height, measure, format: fmt, limitWord: t.limit, partialLast, events, axisMin: isNum(axisMin) ? axisMin : undefined }) : null;
+  const follow = (e: PointerEvent) => {
+    mouse.current = e.pointerType === "mouse" && e.type !== "pointerleave" ? { x: e.clientX, y: e.clientY } : null;
+    followPointer(wrap.current, tipBox.current, mouse.current, lay?.B);
+  };
+  useLayoutEffect(() => followPointer(wrap.current, tipBox.current, mouse.current, lay?.B));
   const label = loading ? t.loading : t.summary(x, series, target.limit, f, partialLast, { events, limitWord: t.limit });
   const eventAt = new Map(eventsAt(x, events).map((e) => [e.i, e.label]));
 

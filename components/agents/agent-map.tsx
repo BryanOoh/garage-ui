@@ -117,8 +117,9 @@ export const beat = (perMinute: number, busiest: number) => {
 const lag = (i: number, b: number) => (i * 0.37) % b;
 
 // The dither of the light a card takes when a call comes in: 2px squares on a
-// 3px grid, kept where a 4x4 Bayer threshold falls under the density, which is
-// highest at the edge the call comes in by and gone four fifths of the way across.
+// 3px grid, kept where a 4x4 Bayer threshold falls under the density, which runs
+// as on a bar, 0.65 at the edge the call comes in by to 1 four fifths of the way
+// across on a 1.6 power curve, and none past it.
 const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
 const dotCache = new Map<string, string>();
 export function arrivalDots(w: number, h: number) {
@@ -128,11 +129,31 @@ export function arrivalDots(w: number, h: number) {
     d = "";
     for (let y = 0, j = 0; y + 2 <= h; y += 3, j++)
       for (let x = 0, i = 0; x + 2 <= w; x += 3, i++)
-        if (0.85 * Math.pow(Math.max(0, 1 - x / (w * 0.8)), 1.3) > (BAYER[(j % 4) * 4 + (i % 4)] + 0.5) / 16) d += `M${x} ${y}h2v2h-2z`;
+        if (x + 2 <= w * 0.8 && 0.65 + 0.35 * Math.pow((x + 1) / (w * 0.8), 1.6) > (BAYER[(j % 4) * 4 + (i % 4)] + 0.5) / 16) d += `M${x} ${y}h2v2h-2z`;
     dotCache.set(key, d);
   }
   return d;
 }
+
+/** Where dither takes each step of the shared ramp, as on a bar: the cyan pulled in to 85%, so the pale tip gets room. */
+const DITHER = [[0, "ramp-deep"], [0.35, "ramp-low"], [0.65, "highlight"], [0.85, "ramp-high"], [1, "ramp-tip"]] as const;
+const blend = (a: string, b: string, t: number) => (t <= 0 ? a : t >= 1 ? b : `color-mix(in oklab, ${a}, ${b} ${+(t * 100).toFixed(1)}%)`);
+/** The lit light's dither ramp, the bar chart's: all five steps, in sixteenths, as hard stops from the edge a call comes in by. */
+export function ditherStops(): [number, string][] {
+  const v = (n: string) => `var(--amp-${n})`;
+  const out: [number, string][] = [];
+  for (let k = 0; k <= 16; k++) {
+    const g = k / 16;
+    let i = 0;
+    while (i < DITHER.length - 2 && g > DITHER[i + 1][0]) i++;
+    const [a, ca] = DITHER[i], [b, cb] = DITHER[i + 1];
+    const c = blend(v(ca), v(cb), (g - a) / (b - a));
+    out.push([Math.max(0, (k - 0.5) / 16), c], [Math.min(1, (k + 0.5) / 16), c]);
+  }
+  return out;
+}
+
+const RAMP_STOPS = ditherStops();
 
 const WIRE_MIN = 1;
 const WIRE_MAX = 4;
@@ -797,7 +818,12 @@ export function AgentMap({ nodes = NONE_N, calls = NONE_C, defaultSelected = nul
                       <span className="amp-arrive-glow" />
                       <span className="amp-arrive-dots">
                         <svg width={b.w} height={b.h}>
-                          <path d={arrivalDots(b.w, b.h)} />
+                          {lit.calls.has(inc.call) && (
+                            <linearGradient id={`${blur}r${i}`} gradientUnits="userSpaceOnUse" x1={0} x2={b.w * 0.8} y1={0} y2={0}>
+                              {RAMP_STOPS.map(([at, c], k) => <stop key={k} offset={at} stopColor={c} />)}
+                            </linearGradient>
+                          )}
+                          <path d={arrivalDots(b.w, b.h)} fill={lit.calls.has(inc.call) ? `url(#${blur}r${i})` : undefined} />
                         </svg>
                       </span>
                     </span>
@@ -907,7 +933,8 @@ const ARRIVE_CSS = ["whole", "half", "third", "quarter"]
 // .dark ancestor, switches the preset.
 export const AGENT_MAP_CSS = `
 :where(.amp,.amp-theme){
-  --amp-highlight:var(--garage-accent,#2563eb);--amp-glow-high:var(--garage-glow-high,#0e9fbf);--amp-over:var(--garage-over,#dc2626);--amp-dot:var(--garage-gray,#8b929c);
+  --amp-highlight:var(--garage-accent,#2563eb);--amp-glow-high:var(--garage-glow-high,#0e9fbf);
+  --amp-ramp-deep:var(--garage-ramp-deep,#4347c9);--amp-ramp-low:var(--garage-ramp-low,#3f52e0);--amp-ramp-high:var(--garage-ramp-high,#0369a1);--amp-ramp-tip:var(--garage-ramp-tip,#67e8f9);--amp-over:var(--garage-over,#dc2626);--amp-dot:var(--garage-gray,#8b929c);
   --amp-axis:var(--garage-axis,#c4c8cf);--amp-grid:var(--garage-grid,#eceef1);--amp-surface:var(--garage-surface,#ffffff);
   --amp-text:var(--garage-text,#374151);--amp-text-muted:var(--garage-text-muted,#6b7280);--amp-text-strong:var(--garage-text-strong,#111827);
 }
@@ -994,9 +1021,9 @@ export const AGENT_MAP_CSS = `
 .amp-arrive{position:absolute;inset:0;overflow:hidden;border-radius:inherit;pointer-events:none;opacity:0}
 .amp-arrive>*{position:absolute;inset:0;transform-origin:0 50%;animation-delay:inherit}
 .amp-arrive-glow{opacity:var(--garage-dim,.35);background:linear-gradient(to right,var(--amp-text-muted),transparent 85%),radial-gradient(at 0 50%,var(--amp-text-muted),transparent 50%)}
-.amp-arrive[data-lit] .amp-arrive-glow{background:linear-gradient(to right,var(--amp-glow-high),transparent 85%),radial-gradient(at 0 50%,var(--amp-glow-high),transparent 50%)}
+.amp-arrive[data-lit] .amp-arrive-glow{display:none}
 .amp-arrive-dots svg{display:block;fill:var(--amp-text-muted);opacity:var(--garage-tip-note,.6);filter:drop-shadow(0 0 2px var(--amp-text-muted))}
-.amp-arrive[data-lit] .amp-arrive-dots svg{fill:var(--amp-glow-high);filter:drop-shadow(0 0 2px var(--amp-glow-high))}
+.amp-arrive[data-lit] .amp-arrive-dots svg{filter:none}
 ${ARRIVE_CSS}
 .amp-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .amp-wait .amp-stage{opacity:0}
@@ -1023,12 +1050,13 @@ ${ARRIVE_CSS}
   .amp-wire,.amp-node,.amp-joint,.amp-edge{transition:none}
 }
 :where(.amp-dark .amp,.amp.amp-dark,.amp-dark .amp-theme,.amp-theme.amp-dark,.dark .amp,.dark .amp-theme){
-  --amp-highlight:var(--garage-accent-dark,#4f8ff7);--amp-glow-high:var(--garage-glow-high-dark,#67d4f0);--amp-over:var(--garage-over-dark,#ef4444);--amp-dot:var(--garage-gray-dark,#6b7280);
+  --amp-highlight:var(--garage-accent-dark,#4f8ff7);--amp-glow-high:var(--garage-glow-high-dark,#67d4f0);
+  --amp-ramp-deep:var(--garage-ramp-deep-dark,#3d46c2);--amp-ramp-low:var(--garage-ramp-low-dark,#4a5fe6);--amp-ramp-high:var(--garage-ramp-high-dark,#7fe0fa);--amp-ramp-tip:var(--garage-ramp-tip-dark,#d6f7ff);--amp-over:var(--garage-over-dark,#ef4444);--amp-dot:var(--garage-gray-dark,#6b7280);
   --amp-axis:var(--garage-axis-dark,#4b5058);--amp-grid:var(--garage-grid-dark,#26282c);--amp-surface:var(--garage-surface-dark,#1a1b1e);
   --amp-text:var(--garage-text-dark,#d1d5db);--amp-text-muted:var(--garage-text-muted-dark,#9ca3af);--amp-text-strong:var(--garage-text-strong-dark,#f9fafb);
 }
 @media (forced-colors:active){
-.amp,.amp-theme{--amp-highlight:Highlight!important;--amp-glow-high:Highlight!important;--amp-over:LinkText!important;--amp-dot:CanvasText!important;--amp-axis:CanvasText!important;--amp-grid:GrayText!important;--amp-surface:Canvas!important;--amp-text:CanvasText!important;--amp-text-muted:CanvasText!important;--amp-text-strong:CanvasText!important}
+.amp,.amp-theme{--amp-highlight:Highlight!important;--amp-glow-high:Highlight!important;--amp-ramp-deep:Highlight!important;--amp-ramp-low:Highlight!important;--amp-ramp-high:Highlight!important;--amp-ramp-tip:Highlight!important;--amp-over:LinkText!important;--amp-dot:CanvasText!important;--amp-axis:CanvasText!important;--amp-grid:GrayText!important;--amp-surface:Canvas!important;--amp-text:CanvasText!important;--amp-text-muted:CanvasText!important;--amp-text-strong:CanvasText!important}
 .amp{forced-color-adjust:none;--garage-dim:1!important;--garage-tip-note:1!important}
 .amp-ask{background:Canvas;outline:var(--garage-stroke-hair,1px) solid CanvasText}
 .amp-ask .amp-badge{background:Canvas;outline:var(--garage-stroke-hair,1px) solid CanvasText}

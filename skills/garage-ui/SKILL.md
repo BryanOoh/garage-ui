@@ -93,7 +93,7 @@ will be answered with one of these charts, set `chart` to its kind (`bar`, `stac
 - The bar, column, line and stacked bar chart take `visual`: `"solid"` (the default), `"dither"` or `"glow"`; the Sankey and the funnel take
   all three, and the donut `"solid"` or `"dither"` (glow draws as solid there). Keep solid unless the user asks for a
   different look; the words, tooltip and keys are the same in every look.
-- While the tool call is still running, render the chart with `status="loading"` (the bar, column and line chart and
+- While the tool call is still running, render the chart with `status="loading"` (the bar, column and line chart, the funnel and
   both box plots take it), then pass `"ready"` with the data: the chart shows empty tracks while it waits and plays
   its entrance when the values arrive. Screen readers hear that it is loading.
 - In a chat UI, put the chart inside the answer: `<Message role="assistant" text={intro}>` with the chart as a child,

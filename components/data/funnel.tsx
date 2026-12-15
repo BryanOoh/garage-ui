@@ -113,6 +113,8 @@ export type FunnelLabels = {
   whatIf: (o: { step: string; from: string; to: string; last: string; diff: string; more: boolean; now: string; was: string }) => string;
   /** The sentence screen readers hear for the whole chart. */
   summary: typeof describe;
+  /** What screen readers hear while status is "loading". */
+  loading: string;
 };
 
 export const FUNNEL_LABELS: FunnelLabels = {
@@ -124,6 +126,7 @@ export const FUNNEL_LABELS: FunnelLabels = {
   hint: (last) => `Drag a share up or down to see what it is worth at ${last}.`,
   whatIf: (o) => `If ${o.step} kept ${o.to} instead of ${o.from}, about ${o.diff} ${o.more ? "more" : "fewer"} would reach ${o.last}: ${o.now} instead of ${o.was}.`,
   summary: describe,
+  loading: "Funnel. Values are loading.",
 };
 
 /** How the shape is filled, all of it in the accent's ramp: solid (the default, with grain), dither (2px squares) or glow (4px cells, lit more toward the end). */
@@ -149,6 +152,8 @@ export type FunnelProps = {
   visual?: Visual;
   /** "horizontal" runs the steps left to right with their words under them; "vertical" runs them top to bottom with their words beside them. "auto" (the default) turns vertical where a step's column would be under 112px. */
   orientation?: "auto" | "horizontal" | "vertical";
+  /** "loading" while the values are on their way: a stand-in shape with light crossing it, then the real one comes in. With no data yet, four blank steps. */
+  status?: "ready" | "loading";
 };
 
 /** How much of each step's column the shape spends turning down from the step before; the rest is flat. */
@@ -323,7 +328,59 @@ export function placeTip(col: { x0: number; x1: number; thick: number }, size: {
 
 const NONE: Step[] = [];
 
-export function Funnel({ data = NONE, highlight, whatIf: canMove = true, format, labels, height = 120, className, replayKey = 0, visual = "solid", orientation = "auto" }: FunnelProps) {
+/**
+ * Loading: a stand-in shape, each step keeping `taper` of the one before, edged at the pulse's
+ * strength and filled with its look's dim track (dither and glow: every cell of their grid), and
+ * what crosses it inside its outline the way the steps run, there and back, one pass a pulse beat
+ * on ease-in-out. solid: a soft band of light (half of it at most `half` px, or 30% of the shape);
+ * dither and glow: a run of cells as long as that band and as thick as the shape, thinning out on
+ * the grid's Bayer order toward both ends, at `ink`, moving from cell to cell on the track's grid;
+ * glow's run blooms as its shape does.
+ */
+const LOAD = { taper: 0.78, half: 46, ink: 0.7 };
+function LoadShape({ look, down, F, T, id, segs }: { look: Visual; down: boolean; F: number; T: number; id: string; segs: readonly { d: string }[] }) {
+  const glow = look === "glow";
+  const half = Math.min(LOAD.half, F * 0.3);
+  const { step, size } = glow ? GLOW : LOOK;
+  const r = glow ? size / 5 : 0;
+  let mark;
+  if (look === "solid") {
+    mark = <rect x={-half} width={2 * half} height={T} fill={`url(#${id}lg)`} />;
+  } else {
+    const e = size - 2 * r;
+    const run = Math.max(4, Math.round((2 * half) / step));
+    let d = "";
+    for (let n = 0; n < run; n++) for (let row = 0; row * step < T; row++) {
+      if (1 - Math.abs(n - (run - 1) / 2) / (run / 2) <= (BAYER[(row % 4) * 4 + (n % 4)] + 0.5) / 16) continue;
+      const [x, y] = [(n - Math.floor(run / 2)) * step, row * step];
+      d += r ? `M${x + r} ${y}h${e}q${r} 0 ${r} ${r}v${e}q0 ${r}-${r} ${r}h${-e}q${-r} 0-${r}-${r}v${-e}q0-${r} ${r}-${r}z` : `M${x} ${y}h${size}v${size}h${-size}z`;
+    }
+    const cells = <path d={d} shapeRendering={glow ? undefined : "crispEdges"} fillOpacity={LOAD.ink} />;
+    mark = glow ? <><g filter={`url(#${id}lb)`} className="fnl-bloom" style={{ opacity: "var(--fnl-bloom)" }}>{cells}</g>{cells}</> : cells;
+  }
+  return (
+    <svg className="fnl-load" viewBox={down ? `0 0 ${T} ${F}` : `0 0 ${F} ${T}`} width={down ? T : F} height={down ? F : T}>
+      <g transform={down ? "matrix(0 1 1 0 0 0)" : undefined}>
+        <defs>
+          <clipPath id={`${id}lc`}>{segs.map((g, i) => <path key={i} d={g.d} />)}</clipPath>
+          {glow && <filter id={`${id}lb`} x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation={GLOW.blur} /></filter>}
+          {look !== "solid" && <pattern id={`${id}lp`} patternUnits="userSpaceOnUse" width={step} height={step}><rect width={size} height={size} rx={r} /></pattern>}
+          <linearGradient id={`${id}lg`}>
+            {[0, 0.5, 1].map((o) => <stop key={o} offset={o} style={{ stopColor: "var(--fnl-text-muted)", stopOpacity: o === 0.5 ? 0.5 : 0 }} />)}
+          </linearGradient>
+        </defs>
+        <g clipPath={`url(#${id}lc)`}>
+          <rect width={F} height={T} fill={look === "solid" ? undefined : `url(#${id}lp)`} style={{ opacity: look === "solid" ? "calc(var(--fnl-track) / 2)" : "var(--fnl-track)" }} />
+          <g className={`fnl-load-run${look === "solid" ? "" : " fnl-load-snap"}`} style={{ "--fnl-load-f": `${F}px`, "--fnl-load-step": `${step}px` } as CSSProperties}>{mark}</g>
+        </g>
+        {segs.map((g, i) => <path key={i} className="fnl-load-step" d={g.d} />)}
+      </g>
+    </svg>
+  );
+}
+const BLANK: Step[] = Array.from({ length: 4 }, () => ({ label: "", value: 0 }));
+
+export function Funnel({ data = NONE, highlight, whatIf: canMove = true, format, labels, height = 120, className, replayKey = 0, visual = "solid", orientation = "auto", status = "ready" }: FunnelProps) {
   const dither = visual === "dither";
   const glow = visual === "glow";
   const t = labels ? { ...FUNNEL_LABELS, ...labels } : FUNNEL_LABELS;
@@ -380,7 +437,10 @@ export function Funnel({ data = NONE, highlight, whatIf: canMove = true, format,
     setPhase("play");
   }, [replayKey]);
 
-  const steps = clean(data);
+  // while loading the chart waits: names stay, the shape's place is a track, and the entrance plays when the values arrive
+  const loading = status === "loading";
+  const given = clean(data);
+  const steps = loading && !given.length ? BLANK : given;
   const n = steps.length;
   const vertical = orientation === "vertical" || (orientation === "auto" && fw > 0 && fw / Math.max(1, n) < NARROW);
   // the shape is laid out along F, the way the steps run, and T across it; vertical draws it turned
@@ -407,7 +467,7 @@ export function Funnel({ data = NONE, highlight, whatIf: canMove = true, format,
   const segs = ready ? layout(values, { width: F, height: T, max, ...along }) : [];
   const ghost = what && ready ? layout(steps.map((s) => s.value), { width: F, height: T, max, ...along }) : null;
   const asked = steps.findIndex((s) => s.label === (highlight ?? biggestDrop(steps)));
-  const cur = active != null && active < n ? active : null;
+  const cur = !loading && active != null && active < n ? active : null;
   const last = steps[n - 1];
 
   // the tooltip follows a mouse pointer; a tap or a key puts it on its step
@@ -478,7 +538,7 @@ export function Funnel({ data = NONE, highlight, whatIf: canMove = true, format,
   });
 
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (!n) return;
+    if (!n || loading) return;
     // ← and → follow the reading direction: on a right-to-left page ← is the next step
     const ltr = getComputedStyle(e.currentTarget).direction !== "rtl";
     const fwd = e.key === "ArrowDown" || e.key === (ltr ? "ArrowRight" : "ArrowLeft");
@@ -570,14 +630,15 @@ export function Funnel({ data = NONE, highlight, whatIf: canMove = true, format,
       : RAMP.map(([at, c]) => [at, `var(--fnl-${c})`]);
   // the band of light runs along the step pointed at
   const lit = cur != null ? segs[cur] : undefined;
-  const cls = ["fnl", `fnl-${visual}`, vertical ? "fnl-v" : "", phase === "wait" ? "fnl-wait" : "fnl-play", className ?? ""].filter(Boolean).join(" ");
+  const cls = ["fnl", `fnl-${visual}`, vertical ? "fnl-v" : "", phase === "wait" || loading ? "fnl-wait" : "fnl-play", loading ? "fnl-loading" : "", className ?? ""].filter(Boolean).join(" ");
 
   return (
     <div
       ref={wrap}
       className={cls}
       role="group"
-      aria-label={t.summary(data, { highlight: asked >= 0 ? steps[asked].label : undefined, format: fmt })}
+      aria-label={loading ? t.loading : t.summary(data, { highlight: asked >= 0 ? steps[asked].label : undefined, format: fmt })}
+      aria-busy={loading || undefined}
       tabIndex={0}
       onKeyDown={(e) => { mouse.current = null; onKey(e); }}
       onPointerMove={follow}
@@ -598,19 +659,20 @@ export function Funnel({ data = NONE, highlight, whatIf: canMove = true, format,
         style={{ height: vertical ? F : height }}
         aria-hidden="true"
         onPointerMove={(e) => {
-          if (e.pointerType !== "mouse" || !n) return;
+          if (e.pointerType !== "mouse" || !n || loading) return;
           setByKey(false);
           setActive(colAt(e));
         }}
         onPointerLeave={(e) => e.pointerType === "mouse" && setActive(null)}
         onPointerUp={(e) => {
-          if (e.pointerType === "mouse" || !n) return;
+          if (e.pointerType === "mouse" || !n || loading) return;
           const i = colAt(e);
           setByKey(false);
           setActive(i === cur ? null : i);
         }}
       >
-        {ready && n > 0 && (
+        {loading && ready && <LoadShape look={visual} down={vertical} F={F} T={T} id={gid} segs={layout(steps.map((_, i) => LOAD.taper ** i), { width: F, height: T, max: 1, ...along })} />}
+        {!loading && ready && n > 0 && (
           <svg key={run} viewBox={vertical ? `0 0 ${T} ${F}` : `0 0 ${F} ${T}`} width={vertical ? T : F} height={vertical ? F : T} className={cur != null ? "fnl-some" : undefined}>
            {/* drawn with the steps along x; vertical turns it so they run down */}
            <g transform={vertical ? "matrix(0 1 1 0 0 0)" : undefined}>
@@ -723,7 +785,7 @@ export function Funnel({ data = NONE, highlight, whatIf: canMove = true, format,
             key={i}
             className={`${i === asked ? "fnl-hl" : ""}${i === cur ? " fnl-on" : ""}` || undefined}
             onPointerEnter={(e) => {
-              if (e.pointerType !== "mouse") return;
+              if (e.pointerType !== "mouse" || loading) return;
               setByKey(false);
               setActive(i);
             }}
@@ -820,19 +882,27 @@ export const FUNNEL_CSS = `
 .fnl-side{display:grid;justify-items:end;padding-inline-start:var(--fnl-pill-pad);white-space:nowrap}
 .fnl-side .fnl-move{grid-area:1/1;align-self:start}
 .fnl-v .fnl-say{grid-column:1/-1}
-.fnl-v.fnl-wait .fnl-plot svg{clip-path:inset(0 0 100% 0)}
-.fnl-v.fnl-play .fnl-plot svg{animation-name:fnl-grow-v}
+.fnl-v.fnl-wait .fnl-plot>svg:not(.fnl-load){clip-path:inset(0 0 100% 0)}
+.fnl-v.fnl-play .fnl-plot>svg:not(.fnl-load){animation-name:fnl-grow-v}
 @keyframes fnl-grow-v{from{clip-path:inset(0 0 100% 0)}to{clip-path:inset(0 0 0 0)}}
-.fnl-wait .fnl-plot svg{clip-path:inset(0 100% 0 0)}
-.fnl-play .fnl-plot svg{animation:fnl-grow var(--garage-duration-long,.9s) var(--garage-ease-settle,cubic-bezier(.22,1,.36,1)) both}
+.fnl-wait .fnl-plot>svg:not(.fnl-load){clip-path:inset(0 100% 0 0)}
+.fnl-play .fnl-plot>svg:not(.fnl-load){animation:fnl-grow var(--garage-duration-long,.9s) var(--garage-ease-settle,cubic-bezier(.22,1,.36,1)) both}
 @keyframes fnl-grow{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0 0 0 0)}}
-.fnl-wait :is(.fnl-list,.fnl-handle,.fnl-side){opacity:0}
-.fnl-play :is(.fnl-list,.fnl-handle,.fnl-side){animation:fnl-fade var(--garage-duration-fade,.35s) ease var(--garage-delay-late,.6s) both}
+.fnl-wait :is(.fnl-val,.fnl-share,.fnl-why,.fnl-handle,.fnl-side,.fnl-say){opacity:0}
+.fnl-play :is(.fnl-val,.fnl-share,.fnl-why,.fnl-handle,.fnl-side,.fnl-say){animation:fnl-fade var(--garage-duration-fade,.35s) ease var(--garage-delay-late,.6s) both}
+.fnl-loading :is(.fnl-val,.fnl-share,.fnl-why,.fnl-handle,.fnl-side,.fnl-say){visibility:hidden}
+.fnl-load{position:absolute;top:0;left:0;pointer-events:none;fill:var(--fnl-text-muted)}
+.fnl-load-step{fill:none;stroke:var(--fnl-text-muted);stroke-width:var(--garage-stroke-hair,1px);opacity:var(--garage-pulse,.35)}
+@property --fnl-load-x{syntax:"<length>";inherits:false;initial-value:0px}
+.fnl-load-run{transform:translateX(var(--fnl-load-x));animation:fnl-pace var(--garage-duration-pulse,1.1s) ease-in-out infinite alternate}
+.fnl-load-snap{transform:translateX(round(var(--fnl-load-x),var(--fnl-load-step)))}
+@keyframes fnl-pace{to{--fnl-load-x:var(--fnl-load-f)}}
 @keyframes fnl-fade{from{opacity:0}}
 @media (prefers-reduced-motion:reduce){
-  .fnl-wait .fnl-plot svg,.fnl-v.fnl-wait .fnl-plot svg{clip-path:none}
-  .fnl-play .fnl-plot svg,.fnl-v.fnl-play .fnl-plot svg,.fnl-play :is(.fnl-list,.fnl-handle,.fnl-side){animation:none}
-  .fnl-wait .fnl-list{opacity:1}
+  .fnl-wait .fnl-plot>svg:not(.fnl-load),.fnl-v.fnl-wait .fnl-plot>svg:not(.fnl-load){clip-path:none}
+  .fnl-play .fnl-plot>svg:not(.fnl-load),.fnl-v.fnl-play .fnl-plot>svg:not(.fnl-load),.fnl-play :is(.fnl-val,.fnl-share,.fnl-why,.fnl-handle,.fnl-side,.fnl-say){animation:none}
+  .fnl-wait :is(.fnl-val,.fnl-share,.fnl-why,.fnl-handle,.fnl-side,.fnl-say){opacity:1}
+  .fnl-load-run{display:none}
   .fnl-light{display:none}
   .fnl-fill,.fnl-seg,.fnl-move{transition:none}
 }

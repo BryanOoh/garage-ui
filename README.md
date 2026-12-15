@@ -9,7 +9,7 @@
   <img alt="0 dependencies" src="https://img.shields.io/badge/dependencies-0-18181b?style=flat-square">
   <img alt="1 file per component" src="https://img.shields.io/badge/1%20file-per%20component-18181b?style=flat-square">
   <a href="#install"><img alt="shadcn registry" src="https://img.shields.io/badge/shadcn-registry-18181b?style=flat-square"></a>
-  <a href="#components"><img alt="20 components" src="https://img.shields.io/badge/components-20-2563eb?style=flat-square"></a>
+  <a href="#components"><img alt="21 components" src="https://img.shields.io/badge/components-21-2563eb?style=flat-square"></a>
 </p>
 
 <p align="center">
@@ -227,6 +227,17 @@ Everything on this page runs on mock data.
 <sub>Who calls whom in a team of agents: what waits for you asked first, then each agent with its status, time and calls.</sub>
 </td>
 </tr>
+<tr>
+<td width="50%" valign="top">
+<a href="https://ui.bryangarage.dev/components/permission-request"><picture>
+<source media="(prefers-color-scheme: dark)" srcset=".github/assets/showcase/permission-request-dark.gif">
+<img alt="Permission request: a mock coding agent asks before it pushes to main, with the exact command, whether it can be undone and three choices; then a request to spend money with a chart of the last runs, one to delete files, the same choices as a list, and three requests as rows" src=".github/assets/showcase/permission-request.gif" width="100%">
+</picture></a>
+<br><a href="https://ui.bryangarage.dev/components/permission-request"><b>Permission request</b></a><br>
+<sub>An agent asks before it acts: what it wants to do, the exact command or amount, and whether it can be undone, with Allow once, Always allow and Deny.</sub>
+</td>
+<td width="50%" valign="top"></td>
+</tr>
 </table>
 
 ## What every component does
@@ -364,14 +375,14 @@ Loading it is optional: without it, every component draws exactly the same.
 
 ## Components
 
-All 20 components, grouped the same way as on the site. Each name links to
+All 21 components, grouped the same way as on the site. Each name links to
 its live page; the source is `components/<group>/<name>.tsx`.
 
 | Group | Components | Source |
 | --- | --- | --- |
 | **Data** (11) | [Box plot with limits](https://ui.bryangarage.dev/components/box-plot-with-limits) · [Grouped box plot](https://ui.bryangarage.dev/components/grouped-box-plot) · [Sparkline](https://ui.bryangarage.dev/components/sparkline) · [Bar chart](https://ui.bryangarage.dev/components/bar-chart) · [Stacked bar chart](https://ui.bryangarage.dev/components/stacked-bar-chart) · [Line chart](https://ui.bryangarage.dev/components/line-chart) · [Sankey](https://ui.bryangarage.dev/components/sankey) · [Funnel](https://ui.bryangarage.dev/components/funnel) · [Donut chart](https://ui.bryangarage.dev/components/donut-chart) · [Scatter plot](https://ui.bryangarage.dev/components/scatter-plot) · [Column chart](https://ui.bryangarage.dev/components/column-chart) | [`data/`](components/data) |
 | **Chat** (5) | [Prompt input](https://ui.bryangarage.dev/components/prompt-input) · [Message](https://ui.bryangarage.dev/components/message) · [Feedback](https://ui.bryangarage.dev/components/feedback) · [Attachment](https://ui.bryangarage.dev/components/attachment) · [Suggestions](https://ui.bryangarage.dev/components/suggestions) | [`chat/`](components/chat) |
-| **Agents** (4) | [Thinking state](https://ui.bryangarage.dev/components/thinking-state) · [Eval scorecard](https://ui.bryangarage.dev/components/eval-scorecard) · [Spend breakdown](https://ui.bryangarage.dev/components/spend-breakdown) · [Agent map](https://ui.bryangarage.dev/components/agent-map) | [`agents/`](components/agents) |
+| **Agents** (5) | [Thinking state](https://ui.bryangarage.dev/components/thinking-state) · [Eval scorecard](https://ui.bryangarage.dev/components/eval-scorecard) · [Spend breakdown](https://ui.bryangarage.dev/components/spend-breakdown) · [Agent map](https://ui.bryangarage.dev/components/agent-map) · [Permission request](https://ui.bryangarage.dev/components/permission-request) | [`agents/`](components/agents) |
 
 ## Licence
 

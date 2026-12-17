@@ -36,6 +36,7 @@ what they mean. Each chart is one `.tsx` file, React only, with zero dependencie
    | Not a chart: whether an eval run got better or worse than the last version, and which cases broke | `eval-scorecard` |
    | What one agent run cost, step by step and by model, against a budget | `spend-breakdown` |
    | Not a chart: who calls whom in a team of agents and tools, and which one waits for a person | `agent-map` |
+   | What fills a model's context window, how many turns fit before older messages are summarised, and what can go | `context` |
 
 3. Each chart's entry in llms-full.txt also says when to pick something else. If nothing fits, say so and answer
    with a table. Do not force a chart.
@@ -88,7 +89,7 @@ will be answered with one of these charts, set `chart` to its kind (`bar`, `stac
 - Say what the question was about. Most charts take `highlight` (the line chart and the grouped box plot call it
   `focus`): pass what the user asked about and the chart draws it in the accent. Where a chart takes `limit` or
   `limits`, pass the threshold and the part past it turns red. The bar and column chart also take
-  `onLimitChange`, so the reader can drag the limit to try another threshold. The bar chart also takes `onHighlightChange`, so the reader can click a bar to ask about it. The exact shape of each prop is in llms-full.txt.
+  `onLimitChange`, so the reader can drag the limit to try another threshold. The bar and column chart also take `onHighlightChange`, so the reader can click a bar or a column to ask about it. The exact shape of each prop is in llms-full.txt.
   Do not recolour by hand.
 - The bar, column, line and stacked bar chart take `visual`: `"solid"` (the default), `"dither"` or `"glow"`; the Sankey and the funnel take
   all three, and the donut `"solid"` or `"dither"` (glow draws as solid there). Keep solid unless the user asks for a

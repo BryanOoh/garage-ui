@@ -680,6 +680,8 @@ export type ColumnChartProps = {
   limit?: number;
   /** Lets the reader move the limit, by dragging its name or its line, or with the arrow keys on its name. Called with the new limit; pass it back as `limit`. */
   onLimitChange?: (limit: number) => void;
+  /** Lets the reader pick the period the question is about, by clicking or tapping its column, or with Enter on the period the arrow keys are on. Called with its label; pass it back as `highlight`. */
+  onHighlightChange?: (label: string) => void;
   /** Number format for values, the axis, the limit and gaps. */
   format?: Format;
   /** Your own words: limit name, tooltip lines, screen-reader sentence. */
@@ -703,30 +705,202 @@ const PAINT: CellPaint = {
   run: "var(--cch-run)", runHot: "var(--cch-run-hot)", glowRun: "var(--cch-glow-run)", glowHot: "var(--cch-glow-run-hot)", overRun: "var(--cch-over-run)", overHot: "var(--cch-over-run-hot)",
 };
 
+/** Dither in the column chart: every dot is drawn, a step larger toward the value (`base` to `base + rise` along the curve, past a limit from `over`): 1px, 2px, then 2px wide and 3px tall, so a column of dots closes into a line and the 1px columns between them stay open. The step is picked by a 2x2 ordered pattern. */
+const DOTS = { base: 1.7, rise: 1.3, over: 2.2, overRise: 0.8, max: 3 };
+/** The wave on a change of state in dither: a round front from the press, scattered by `jitter` px on the Bayer threshold, lightening a `crest` px band behind it, to the chart's corner farthest from where it starts. */
+const WAVE = { jitter: 28, crest: 120, lit: 1, rest: 0.9 };
+
+const thresholdOf = (c: Cell) => (BAYER[(Math.floor(c.c / 3) % 4) * 4 + ((c.a / 3) % 4)] + 0.5) / 16;
+
+/** A dot's step, 1 to 3, never past the column's top; `grow` steps it up (pointed at, the dots close up). */
+function dotSize(c: Cell, over: boolean, grow = 0): number {
+  const p = Math.pow(c.g, 1.6);
+  const z = over ? DOTS.over + DOTS.overRise * p : DOTS.base + DOTS.rise * p;
+  return Math.min(DOTS.max, Math.floor(z) + (z % 1 > ([0, 2, 3, 1][(Math.floor(c.c / 3) % 2) * 2 + ((c.a / 3) % 2)] + 0.5) / 4 ? 1 : 0) + grow, c.end + 2);
+}
+
+/** One part's cells, `d` px up from the column's base. */
+type Raw = { role: "lit" | "rest" | "over"; cells: Cell[]; d: number };
+
+/** Cells grouped by their dot size, so each size draws as its own paths, up from a base `h` px down the column. `size` picks a cell's size, 0 leaves it out. */
+function dotParts(raw: readonly Raw[], h: number, size: (c: Cell, r: Raw, i: number, j: number) => number): FxPart[] {
+  return raw.flatMap((r, j) => {
+    const by: Cell[][] = [[], [], []];
+    r.cells.forEach((c, i) => {
+      const s = size(c, r, i, j);
+      if (s) by[s - 1].push(c);
+    });
+    // the tallest step is two 2px squares a pixel apart, drawn as one path
+    by[2] = by[2].flatMap((c) => [c, { ...c, a: c.a + 1 }]);
+    return by.map((cells, i) => {
+      const s = Math.min(2, i + 1);
+      return { role: r.role, cells, size: s, step: 3, at: (c: Cell) => [c.c, h - r.d - c.a - s] as const };
+    });
+  });
+}
+
+/** A column's state: asked about or not, its height and where the limit crosses it, in px up from the base, and whether the chart has a limit. */
+type Look = { lit: boolean; len: number; lim?: number; limited?: boolean };
+
+// the part past the limit starts 2px above the limit line, like the solid fill
+const ditherRaw = ({ lit, len, lim }: Look, w: number, seed: number): Raw[] => [
+  { role: lit ? "lit" : "rest", cells: visualCells({ look: "dither", role: lit ? "lit" : "rest", across: w, reach: lim ?? len, seed, dense: Infinity }).cells, d: 0 },
+  ...(lim == null ? [] : [{ role: "over" as const, cells: visualCells({ look: "dither", role: "over", across: w, reach: len - lim - 2, seed, dense: Infinity }).cells, d: lim + 2 }]),
+];
+
+/** One column's dots in dither, as paths by size, in px from its top left: `lit` if asked about, `len` its height and `lim` the limit, up from the base, `grow` steps every dot up. */
+export function columnDots(lit: boolean, len: number, lim: number | undefined, w: number, grow = 0): FxPart[] {
+  return dotParts(ditherRaw({ lit, len, lim }, w, 0), len, (c, r) => dotSize(c, r.role === "over", grow));
+}
+
+/** A duration token read from the chart ("0.5s" or "500ms"), else the default. */
+function msOf(el: Element | null, name: string, fallback: number): number {
+  const v = el ? getComputedStyle(el).getPropertyValue(name).trim() : "";
+  const n = parseFloat(v);
+  return Number.isFinite(n) ? (v.endsWith("ms") ? n : n * 1000) : fallback;
+}
+
+/** How far a wave has spread at time `x` (0 to 1): cubic-bezier(.61,1,.88,1), off at once and easing out as it reaches the far side. */
+function spread(x: number): number {
+  const at = (a: number, b: number, t: number) => 3 * a * (1 - t) * (1 - t) * t + 3 * b * (1 - t) * t * t + t * t * t;
+  if (x >= 1) return 1;
+  let lo = 0, hi = 1;
+  for (let i = 0; i < 20; i++) {
+    const t = (lo + hi) / 2;
+    if (at(0.61, 0.88, t) < x) lo = t;
+    else hi = t;
+  }
+  return at(1, 1, (lo + hi) / 2);
+}
+
+/** Where the last press on the page landed, and where a wave with no press starts. Shared by the columns. */
+type Press = { x: number; y: number; t: number };
+type WaveHub = { press: Press | null; from: Press | null };
+/** One wave: the state it brings, its dots, where it starts in this column's px and when, how far it travels, and how far it has to go to pass this column. */
+type Ring = { to: Look; raw: Raw[]; o: readonly [number, number]; t0: number; ms: number; reach: number; far: number };
+/** The waves on one column: the state under them, then each wave on top of the one before; `pending` are changes not placed yet. */
+type Waves = { base: Look; baseRaw: Raw[]; rings: Ring[]; pending: Look[]; now: number };
+
 /** One column's dither or glow fill, base to value, with the solid cap that shows where the value is, and its entrance. In px from the column's top left. */
-function ColumnCells({ look, lit, w, h, cut, seed, id, delay, on }: { look: "dither" | "glow"; lit: boolean; w: number; h: number; cut: number | null; seed: number; id: string; delay: string; on: boolean }) {
+function ColumnCells({ look, lit, w, h, cut, seed, id, delay, on, hub, calm, limited }: { look: "dither" | "glow"; lit: boolean; w: number; h: number; cut: number | null; seed: number; id: string; delay: string; on: boolean; hub: { current: WaveHub }; calm: boolean; limited: boolean }) {
+  const lim = cut == null ? undefined : h - Math.max(0, cut);
+  const svg = useRef<SVGSVGElement>(null);
+  const [seen, setSeen] = useState<Look>({ lit, len: h, lim, limited });
+  const [waves, setWaves] = useState<Waves | null>(null);
+  const [point, setPoint] = useState({ on, lit, quiet: false });
+  if (point.on !== on) setPoint({ on, lit, quiet: false });
+  if (seen.lit !== lit || seen.len !== h || seen.lim !== lim || seen.limited !== limited) {
+    const next = { lit, len: h, lim, limited };
+    setSeen(next);
+    // a wave when the question changes or the chart's limit comes or goes, not when a moved limit crosses a column
+    if (look === "dither" && calm && (seen.lit !== lit || seen.limited !== limited) && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      if (on) setPoint((v) => ({ ...v, quiet: true }));
+      setWaves((v) => (v ? { ...v, pending: [...v.pending, next] } : { base: seen, baseRaw: ditherRaw(seen, w, seed), rings: [], pending: [next], now: 0 }));
+    } else if (waves) setWaves(null);
+  }
+  const waving = waves != null;
+  useEffect(() => {
+    if (!waving) return;
+    let raf = 0;
+    const tick = (now: number) => {
+      raf = requestAnimationFrame(tick);
+      const el = svg.current;
+      const chart = el?.closest(".cch");
+      if (!el || !chart) return setWaves(null);
+      const place = (to: Look): Ring => {
+        const r = el.getBoundingClientRect();
+        const c = chart.getBoundingClientRect();
+        const at0 = hub.current;
+        let at = at0.press && now - at0.press.t < 1000 ? at0.press : at0.from && now - at0.from.t < 100 ? at0.from : null;
+        if (!at) at = at0.from = { x: r.left + w / 2, y: r.bottom - to.len, t: now };
+        const o = [at.x - r.left, at.y - r.top] as const;
+        const corner = (xs: number[], ys: number[], x: number, y: number) => Math.max(...xs.flatMap((cx) => ys.map((cy) => Math.hypot(cx - x, cy - y))));
+        const pad = WAVE.jitter + WAVE.crest;
+        return { to, raw: ditherRaw(to, w, seed), o, t0: now, ms: msOf(el, "--garage-duration-long", 900), reach: corner([c.left, c.right], [c.top, c.bottom], at.x, at.y) + pad, far: corner([0, w], [r.height - to.len, r.height], o[0], o[1]) + pad };
+      };
+      setWaves((v) => {
+        if (!v) return v;
+        const rings = [...v.rings, ...v.pending.map(place)];
+        let k = rings.length - 1;
+        while (k >= 0 && spread((now - rings[k].t0) / rings[k].ms) * rings[k].reach <= rings[k].far) k--;
+        if (k === rings.length - 1) return null;
+        return k < 0 ? { ...v, rings, pending: [], now } : { base: rings[k].to, baseRaw: rings[k].raw, rings: rings.slice(k + 1), pending: [], now };
+      });
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the waves run from their own state until the last has passed
+  }, [waving]);
+  const glow = look === "glow";
+  const capOf = (l: Look) => (l.lim != null ? "var(--cch-over)" : l.lit ? "var(--cch-highlight)" : "var(--cch-column)");
+  if (!glow && waves && waves.rings.length) {
+    const { baseRaw, rings, now } = waves;
+    const fronts = rings.map((g) => spread((now - g.t0) / g.ms) * g.reach);
+    const crest = (v: number) => Math.max(0, 1 - v / WAVE.crest);
+    const raws = [baseRaw, ...rings.map((g) => g.raw)];
+    const own = raws.map((rw) => rw.map((r) => {
+      const ks = new Int8Array(r.cells.length).fill(-1);
+      const qs = new Float32Array(r.cells.length);
+      r.cells.forEach((c, ci) => {
+        const x = c.c + 1.5, y = h - r.d - c.a - 1.5, th = thresholdOf(c) * WAVE.jitter;
+        for (let k = rings.length - 1; k >= 0; k--) {
+          const v = fronts[k] - Math.hypot(x - rings[k].o[0], y - rings[k].o[1]) - th;
+          if (v > 0) {
+            ks[ci] = k;
+            qs[ci] = v;
+            break;
+          }
+        }
+      });
+      return { ks, qs };
+    }));
+    const dots = raws.flatMap((rw, i) =>
+      dotParts(rw, h, (c, r, ci, j) => {
+        const k = own[i][j].ks[ci];
+        if (k !== i - 1) return 0;
+        return k >= 0 && crest(own[i][j].qs[ci]) > thresholdOf(c) * 0.9 ? Math.min(3, c.end + 2) : dotSize(c, r.role === "over");
+      }),
+    );
+    const lights = rings.flatMap((g, i) =>
+      [1, 2, 3, 4].flatMap((n) =>
+        dotParts(g.raw, h, (c, _, ci, j) => (own[i + 1][j].ks[ci] === i && Math.ceil(crest(own[i + 1][j].qs[ci]) * 4) === n ? Math.min(3, c.end + 2) : 0)).map((p) => ({ ...p, n })),
+      ),
+    );
+    const lightOf = (role: Raw["role"]) => (role === "lit" ? "var(--cch-ramp-tip)" : role === "over" ? "var(--cch-over-tip)" : "var(--cch-band-lit)");
+    let capAt = rings.length - 1;
+    while (capAt >= 0 && fronts[capAt] <= Math.hypot(w / 2 - rings[capAt].o[0], 1 - rings[capAt].o[1])) capAt--;
+    return (
+      <svg ref={svg} className={`cch-fx cch-fx-${look}`} width={w} height={h} aria-hidden="true">
+        {dots.map((p, i) => <Cells key={i} look={look} role={p.role} cells={p.cells} size={p.size} at={p.at} paint={PAINT} />)}
+        {lights.map((p, i) => (
+          <Cells key={i} look={look} role="rest" cells={p.cells} size={p.size} at={p.at}
+            paint={{ ...PAINT, rest: `color-mix(in srgb,${lightOf(p.role)} ${Math.round((p.n / 4) * (p.role === "rest" ? WAVE.rest : WAVE.lit) * 100)}%,transparent)` }} />
+        ))}
+        {h >= 2 && <rect x={0} y={0} width={w} height={2} style={{ fill: capOf(capAt < 0 ? waves.base : rings[capAt].to) }} />}
+      </svg>
+    );
+  }
   const role = lit ? "lit" : "rest";
   // the part past the limit ends 2px above the limit line, like the solid fill
   const top = cut == null ? 0 : Math.max(0, cut);
-  const cells = (dense?: number) => [
-    visualCells({ look, role, across: w, reach: h - top, seed, dense, under: dense == null }),
-    cut == null ? null : visualCells({ look, role: "over", across: w, reach: cut - 2, seed, dense, under: dense == null }),
+  const cells = () => [
+    visualCells({ look, role, across: w, reach: h - top, seed, under: true }),
+    cut == null ? null : visualCells({ look, role: "over", across: w, reach: cut - 2, seed, under: true }),
   ] as const;
-  const [main, over] = cells();
-  const glow = look === "glow";
-  const cap = cut != null ? "var(--cch-over)" : glow && lit ? "var(--cch-glow-high)" : lit ? "var(--cch-highlight)" : "var(--cch-column)";
-  const hot = cut != null ? "var(--cch-over-run-hot)" : glow ? "var(--cch-glow-run-hot)" : "var(--cch-run-hot)";
   const partsOf = ([m, o]: ReturnType<typeof cells>) => {
     const ps: FxPart[] = [{ role, ...m, at: (c) => [c.c, h - c.a - m.size] }];
     if (o) ps.push({ role: "over", ...o, at: (c) => [c.c, cut! - 2 - c.a - o.size] });
     return ps;
   };
-  const parts = partsOf([main, over]);
-  // pointed at, dither's pixels close up to whole and its cap goes bright
-  const whole = on && !glow ? partsOf(cells(Infinity)) : null;
+  const dither = !glow;
+  const cap = cut != null ? "var(--cch-over)" : glow && lit ? "var(--cch-glow-high)" : lit ? "var(--cch-highlight)" : "var(--cch-column)";
+  const hot = cut != null ? "var(--cch-over-run-hot)" : glow ? "var(--cch-glow-run-hot)" : "var(--cch-run-hot)";
+  const parts = dither ? columnDots(lit, h, lim, w) : partsOf(cells());
+  // pointed at, dither's dots close up a step and its cap goes bright
+  const whole = on && dither ? columnDots(lit, h, lim, w, 1) : null;
   return (
     <>
-    <svg className={`cch-fx cch-fx-${look}`} width={w} height={h} aria-hidden="true">
+    <svg ref={svg} className={`cch-fx cch-fx-${look}`} width={w} height={h} aria-hidden="true">
       <FxMark id={id} pre="cch" look={look} lit={lit} len={h} front={`translate(0 ${h}) rotate(-90)`} delay={delay} parts={parts} paint={PAINT}
         cap={h >= 2 && (
           <>
@@ -737,7 +911,7 @@ function ColumnCells({ look, lit, w, h, cut, seed, id, delay, on }: { look: "dit
         hot={h >= 2 && <rect x={0} y={0} width={w} height={2} style={{ fill: hot }} />}
         flash={cut != null && <rect x={-4} y={cut - 2} width={w + 8} height={2} style={{ fill: "var(--cch-over)" }} />} />
     </svg>
-    {on && lit && (
+    {on && lit && point.lit && !point.quiet && (
       <svg className="cch-fx cch-band" width={w} height={h} style={{ "--cch-band-thick": `${w}px` } as CSSProperties} aria-hidden="true">
         <LitCells look={look} parts={whole ?? parts} colour={glow ? "var(--cch-band-glow)" : "var(--cch-band-dither)"} over="var(--cch-band-over)" id={`${id}k`} bloom="var(--cch-bloom)" />
       </svg>
@@ -774,7 +948,7 @@ const NONE: Period[] = [];
 const LIMIT_ROOM = 24;
 const BLANK: Period[] = Array.from({ length: 6 }, () => ({ label: "", value: 0 }));
 
-export function ColumnChart({ data = NONE, highlight, limit, onLimitChange, format, labels, height = 240, className, replayKey = 0, visual = "solid", status = "ready" }: ColumnChartProps) {
+export function ColumnChart({ data = NONE, highlight, limit, onLimitChange, onHighlightChange, format, labels, height = 240, className, replayKey = 0, visual = "solid", status = "ready" }: ColumnChartProps) {
   const t = labels ? { ...COLUMN_CHART_LABELS, ...labels } : COLUMN_CHART_LABELS;
   const fmt = format ?? plain;
   const wrap = useRef<HTMLDivElement>(null);
@@ -788,6 +962,12 @@ export function ColumnChart({ data = NONE, highlight, limit, onLimitChange, form
   useLayoutEffect(() => followPointer(wrap.current, tipBox.current, mouse.current));
   const uid = useId().replace(/[^a-zA-Z0-9]/g, "");
   const fx = visual === "solid" ? null : visual;
+  const hub = useRef<WaveHub>({ press: null, from: null });
+  useEffect(() => {
+    const at = (e: globalThis.PointerEvent) => { hub.current.press = { x: e.clientX, y: e.clientY, t: performance.now() }; };
+    document.addEventListener("pointerdown", at, true);
+    return () => document.removeEventListener("pointerdown", at, true);
+  }, []);
   const [font, setFont] = useState(FONT);
   const [w, setW] = useState(0);
   const [tipW, setTipW] = useState(160);
@@ -893,6 +1073,8 @@ export function ColumnChart({ data = NONE, highlight, limit, onLimitChange, form
   const curP = cur != null ? data[cur] : null;
   const curNote = curP && isNum(curP.value) ? limitNote(curP.value, lv, fmt, t) : "";
   const curVal = curP ? (isNum(curP.value) ? fmt(curP.value) : t.noValue) : "";
+  const [pointAt, setPointAt] = useState<{ i: number | null; lit: boolean }>({ i: null, lit: false });
+  if (pointAt.i !== cur) setPointAt({ i: cur, lit: !!curP && (none || marked.includes(curP.label)) });
 
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
     if (loading || !n) return;
@@ -908,6 +1090,13 @@ export function ColumnChart({ data = NONE, highlight, limit, onLimitChange, form
     else if (e.key === "Home") next = 0;
     else if (e.key === "End") next = n - 1;
     else if (e.key === "Escape") next = null;
+    else if ((e.key === "Enter" || e.key === " ") && onHighlightChange && cur != null) {
+      e.preventDefault();
+      const col = wrap.current?.querySelector(`.cch-col[data-i="${cur}"]`)?.getBoundingClientRect();
+      if (col) hub.current.press = { x: col.left + col.width / 2, y: col.top, t: e.timeStamp };
+      onHighlightChange(data[cur].label);
+      return;
+    }
     if (next === undefined) return;
     e.preventDefault();
     setByKey(true);
@@ -955,11 +1144,17 @@ export function ColumnChart({ data = NONE, highlight, limit, onLimitChange, form
       {lay && (
         <div
           key={run}
-          className={`cch-plot${none ? " cch-all" : ""}${cur != null ? " cch-some" : ""}`}
+          className={`cch-plot${none ? " cch-all" : ""}${cur != null ? " cch-some" : ""}${onHighlightChange ? " cch-pick" : ""}`}
           aria-hidden="true"
           onPointerMove={onPoint}
           onPointerDown={onPoint}
           onPointerLeave={(e) => e.pointerType === "mouse" && setActive(null)}
+          onClick={onHighlightChange && ((e) => {
+            if (loading || !lay || !n || (e.target as Element).closest(".cch-limit")) return;
+            const r = e.currentTarget.getBoundingClientRect();
+            const x = getComputedStyle(e.currentTarget).direction === "rtl" ? r.right - e.clientX : e.clientX - r.left;
+            onHighlightChange(data[clamp(Math.floor((x - lay.L) / lay.slot), 0, n - 1)].label);
+          })}
         >
           {lay.yTicks.map((k) => (
             <div key={k.v}>
@@ -975,6 +1170,7 @@ export function ColumnChart({ data = NONE, highlight, limit, onLimitChange, form
           {lay.cols.map((c) => (
             <div
               key={c.i}
+              data-i={c.i}
               className={`cch-col${c.hl ? " cch-hl" : ""}${c.i === cur ? " cch-on" : ""}`}
               style={{ insetInlineStart: c.x - c.w / 2, width: c.w, top: c.top, height: lay.B - c.top, "--d": `${Math.round((c.i / Math.max(1, n)) * 300)}ms`,
                 ...(c.cut != null ? { "--cch-cross": (lay.B - c.cut) / (lay.B - c.top) } : {}) } as CSSProperties}
@@ -988,10 +1184,10 @@ export function ColumnChart({ data = NONE, highlight, limit, onLimitChange, form
                 <i className="cch-over" style={{ bottom: lay.B - c.cut + 2, height: `max(0px, ${lay.B - c.top}px * var(--cch-grow) - ${lay.B - c.cut + 2}px)` }}>{!fx && <b className="cch-solid" />}</i>
               )}
               {/* the band of light: once on the asked-about column each time it is pointed at */}
-              {!fx && c.i === cur && (none || c.hl) && <i className="cch-band" style={{ "--cch-band-thick": `${c.w}px` } as CSSProperties} />}
+              {!fx && c.i === cur && pointAt.lit && (none || c.hl) && <i className="cch-band" style={{ "--cch-band-thick": `${c.w}px` } as CSSProperties} />}
               {fx && (
                 <ColumnCells look={fx} lit={none || c.hl} w={Math.round(c.w)} h={Math.round(lay.B - c.top)} cut={c.cut == null ? null : Math.round(c.cut - c.top)} seed={c.i} id={`${uid}c${c.i}`}
-                  delay={`${Math.round((c.i / Math.max(1, n)) * 300)}ms`} on={c.i === cur} />
+                  delay={`${Math.round((c.i / Math.max(1, n)) * 300)}ms`} on={c.i === cur} hub={hub} calm={ph === "done" && held == null} limited={lv !== undefined} />
               )}
             </div>
           ))}
@@ -1076,6 +1272,7 @@ export const COLUMN_CHART_CSS = `
 .cch{${solidCss("cch", "y", "highlight", "over")};--cch-run:color-mix(in oklab,var(--cch-highlight),var(--cch-text-strong) 40%);--cch-run-hot:var(--cch-text-strong);--cch-glow-run:var(--cch-glow-high);--cch-glow-run-hot:color-mix(in oklab,var(--cch-glow-high),var(--cch-text-strong) 60%);--cch-over-run:color-mix(in oklab,var(--cch-over),var(--cch-text-strong) 40%);--cch-over-run-hot:color-mix(in oklab,var(--cch-over),var(--cch-text-strong) 75%)}
 .cch:focus-visible{box-shadow:0 0 0 var(--garage-ring,2px) var(--cch-highlight);border-radius:var(--garage-radius,8px)}
 .cch-plot{position:absolute;inset:0;touch-action:pan-y}
+.cch-pick{cursor:pointer}
 .cch-plot i:not(.cch-tip *),.cch-plot span:not(.cch-tip *){position:absolute;display:block}
 .cch-grid,.cch-base,.cch-limit{inset-inline-end:0;height:0;border-top:var(--garage-stroke-hair,1px) solid var(--cch-grid)}
 .cch-base{border-top-color:var(--cch-axis)}
@@ -1101,6 +1298,7 @@ export const COLUMN_CHART_CSS = `
 .cch-in.cch-cut{border-radius:0}
 .cch-over{background:var(--cch-over);border-radius:var(--garage-radius-mark,4px) var(--garage-radius-mark,4px) 0 0}
 .cch-plot .cch-fx{position:absolute;top:0;inset-inline-start:0;overflow:visible;pointer-events:none}
+.cch-plot .cch-fx-dither{will-change:transform}
 .cch-in,.cch-over{overflow:hidden;container-type:size}
 .cch-plot .cch-solid{position:absolute;inset:0;isolation:isolate;background:var(--cch-column)}
 .cch-solid::after{content:"";position:absolute;inset:0;background:var(--cch-grain-quiet);mix-blend-mode:overlay}

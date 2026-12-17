@@ -9,7 +9,7 @@
   <img alt="0 dependencies" src="https://img.shields.io/badge/dependencies-0-18181b?style=flat-square">
   <img alt="1 file per component" src="https://img.shields.io/badge/1%20file-per%20component-18181b?style=flat-square">
   <a href="#install"><img alt="shadcn registry" src="https://img.shields.io/badge/shadcn-registry-18181b?style=flat-square"></a>
-  <a href="#components"><img alt="23 components" src="https://img.shields.io/badge/components-23-2563eb?style=flat-square"></a>
+  <a href="#components"><img alt="24 components" src="https://img.shields.io/badge/components-24-2563eb?style=flat-square"></a>
 </p>
 
 <p align="center">
@@ -255,6 +255,12 @@ Everything on this page runs on mock data.
 <sub>An agent's finished change: what your rules flagged opens line by line, the rest folds into one line, with Keep, Ask for changes and Discard.</sub>
 </td>
 <td width="50%" valign="top">
+<a href="https://ui.bryangarage.dev/components/context"><picture>
+<source media="(prefers-color-scheme: dark)" srcset=".github/assets/showcase/context-dark.gif">
+<img alt="Context: a mock coding session's context window, how many turns fit before older messages are summarised, two items picked to go with the room now and after, then the same session with plenty of room, past the point and just summarised, in solid, dither and glow, on mock data" src=".github/assets/showcase/context.gif" width="100%">
+</picture></a>
+<br><a href="https://ui.bryangarage.dev/components/context"><b>Context</b></a><br>
+<sub>What fills a model's context window and how many turns fit before older messages are summarised: what can go, by kind or by turn.</sub>
 </td>
 </tr>
 </table>
@@ -394,14 +400,14 @@ Loading it is optional: without it, every component draws exactly the same.
 
 ## Components
 
-All 23 components, grouped the same way as on the site. Each name links to
+All 24 components, grouped the same way as on the site. Each name links to
 its live page; the source is `components/<group>/<name>.tsx`.
 
 | Group | Components | Source |
 | --- | --- | --- |
 | **Data** (11) | [Box plot with limits](https://ui.bryangarage.dev/components/box-plot-with-limits) · [Grouped box plot](https://ui.bryangarage.dev/components/grouped-box-plot) · [Sparkline](https://ui.bryangarage.dev/components/sparkline) · [Bar chart](https://ui.bryangarage.dev/components/bar-chart) · [Stacked bar chart](https://ui.bryangarage.dev/components/stacked-bar-chart) · [Line chart](https://ui.bryangarage.dev/components/line-chart) · [Sankey](https://ui.bryangarage.dev/components/sankey) · [Funnel](https://ui.bryangarage.dev/components/funnel) · [Donut chart](https://ui.bryangarage.dev/components/donut-chart) · [Scatter plot](https://ui.bryangarage.dev/components/scatter-plot) · [Column chart](https://ui.bryangarage.dev/components/column-chart) | [`data/`](components/data) |
 | **Chat** (5) | [Prompt input](https://ui.bryangarage.dev/components/prompt-input) · [Message](https://ui.bryangarage.dev/components/message) · [Feedback](https://ui.bryangarage.dev/components/feedback) · [Attachment](https://ui.bryangarage.dev/components/attachment) · [Suggestions](https://ui.bryangarage.dev/components/suggestions) | [`chat/`](components/chat) |
-| **Agents** (7) | [Thinking state](https://ui.bryangarage.dev/components/thinking-state) · [Eval scorecard](https://ui.bryangarage.dev/components/eval-scorecard) · [Spend breakdown](https://ui.bryangarage.dev/components/spend-breakdown) · [Agent map](https://ui.bryangarage.dev/components/agent-map) · [Permission request](https://ui.bryangarage.dev/components/permission-request) · [Approval queue](https://ui.bryangarage.dev/components/approval-queue) · [Diff review](https://ui.bryangarage.dev/components/diff-review) | [`agents/`](components/agents) |
+| **Agents** (8) | [Thinking state](https://ui.bryangarage.dev/components/thinking-state) · [Eval scorecard](https://ui.bryangarage.dev/components/eval-scorecard) · [Spend breakdown](https://ui.bryangarage.dev/components/spend-breakdown) · [Agent map](https://ui.bryangarage.dev/components/agent-map) · [Permission request](https://ui.bryangarage.dev/components/permission-request) · [Approval queue](https://ui.bryangarage.dev/components/approval-queue) · [Diff review](https://ui.bryangarage.dev/components/diff-review) · [Context](https://ui.bryangarage.dev/components/context) | [`agents/`](components/agents) |
 
 ## Licence
 

@@ -602,6 +602,8 @@ export type BarChartProps = {
   limit?: number;
   /** Lets the reader move the limit, by dragging its label or a tick, or with the arrow keys on the label. Called with the new limit; pass it back as `limit`. */
   onLimitChange?: (limit: number) => void;
+  /** Lets the reader pick the bar the question is about, by clicking or tapping it, or with Enter on the bar the arrow keys are on. Called with its label; pass it back as `highlight`. */
+  onHighlightChange?: (label: string) => void;
   /** Highest first by default. false keeps your order. */
   sort?: Sort;
   /** Number format for values, the limit and gaps. */
@@ -627,16 +629,181 @@ const PAINT: CellPaint = {
   run: "var(--bch-run)", runHot: "var(--bch-run-hot)", glowRun: "var(--bch-glow-run)", glowHot: "var(--bch-glow-run-hot)", overRun: "var(--bch-over-run)", overHot: "var(--bch-over-run-hot)",
 };
 
+/** Dither in the bar chart: every dot is drawn, a step larger toward the value (`base` to `base + rise` along the curve, past a limit from `over`): 1px, 2px, then 3px wide and 2px tall, so a row of dots closes into a line and the 1px rows between them stay open. The step is picked by a 2x2 ordered pattern. */
+const DOTS = { base: 1.7, rise: 1.3, over: 2.2, overRise: 0.8, max: 3 };
+/** The wave on a change of state in dither: a round front from the press, scattered by `jitter` px on the Bayer threshold, lightening a `crest` px band behind it, to the chart's corner farthest from where it starts. */
+const WAVE = { jitter: 28, crest: 120, lit: 1, rest: 0.9 };
+
+const thresholdOf = (c: Cell) => (BAYER[(Math.floor(c.c / 3) % 4) * 4 + ((c.a / 3) % 4)] + 0.5) / 16;
+
+/** A dot's step, 1 to 3, never past the bar's end; `grow` steps it up (pointed at, the dots close up). */
+function dotSize(c: Cell, over: boolean, grow = 0): number {
+  const p = Math.pow(c.g, 1.6);
+  const z = over ? DOTS.over + DOTS.overRise * p : DOTS.base + DOTS.rise * p;
+  return Math.min(DOTS.max, Math.floor(z) + (z % 1 > ([0, 2, 3, 1][(Math.floor(c.c / 3) % 2) * 2 + ((c.a / 3) % 2)] + 0.5) / 4 ? 1 : 0) + grow, c.end + 2);
+}
+
+type Raw = { role: "lit" | "rest" | "over"; cells: Cell[]; dx: number };
+
+/** Cells grouped by their dot size, so each size draws as its own paths. `size` picks a cell's size, 0 leaves it out. */
+function dotParts(raw: readonly Raw[], size: (c: Cell, r: Raw, i: number, j: number) => number): FxPart[] {
+  return raw.flatMap((r, j) => {
+    const by: Cell[][] = [[], [], []];
+    r.cells.forEach((c, i) => {
+      const s = size(c, r, i, j);
+      if (s) by[s - 1].push(c);
+    });
+    // the widest step is two 2px squares a pixel apart, drawn as one path
+    by[2] = by[2].flatMap((c) => [c, { ...c, a: c.a + 1 }]);
+    return by.map((cells, i) => ({ role: r.role, cells, size: Math.min(2, i + 1), step: 3, at: (c: Cell) => [r.dx + c.a, c.c] as const }));
+  });
+}
+
+const ditherRaw = (lit: boolean, end: number, lim: number | undefined, h: number, seed: number): Raw[] => [
+  { role: lit ? "lit" : "rest", cells: visualCells({ look: "dither", role: lit ? "lit" : "rest", across: h, reach: lim == null ? end : lim - 1, seed, dense: Infinity }).cells, dx: 0 },
+  ...(lim == null ? [] : [{ role: "over" as const, cells: visualCells({ look: "dither", role: "over", across: h, reach: end - lim - 1, seed, dense: Infinity }).cells, dx: lim + 1 }]),
+];
+
+/** One bar's dots in dither, as paths by size: `lit` if asked about, `end` and `lim` in px along the track, `grow` steps every dot up. */
+export function barDots(lit: boolean, end: number, lim?: number, grow = 0): FxPart[] {
+  return dotParts(ditherRaw(lit, end, lim, 16, 0), (c, r) => dotSize(c, r.role === "over", grow));
+}
+
+/** A duration token read from the chart ("0.5s" or "500ms"), else the default. */
+function msOf(el: Element | null, name: string, fallback: number): number {
+  const v = el ? getComputedStyle(el).getPropertyValue(name).trim() : "";
+  const n = parseFloat(v);
+  return Number.isFinite(n) ? (v.endsWith("ms") ? n : n * 1000) : fallback;
+}
+
+/** How far a wave has spread at time `x` (0 to 1): cubic-bezier(.61,1,.88,1), off at once and easing out as it reaches the far side. */
+function spread(x: number): number {
+  const at = (a: number, b: number, t: number) => 3 * a * (1 - t) * (1 - t) * t + 3 * b * (1 - t) * t * t + t * t * t;
+  if (x >= 1) return 1;
+  let lo = 0, hi = 1;
+  for (let i = 0; i < 20; i++) {
+    const t = (lo + hi) / 2;
+    if (at(0.61, 0.88, t) < x) lo = t;
+    else hi = t;
+  }
+  return at(1, 1, (lo + hi) / 2);
+}
+
+/** Where the last press on the page landed, and where a wave with no press starts. Shared by the bars. */
+type Press = { x: number; y: number; t: number };
+type WaveHub = { press: Press | null; from: Press | null };
+type Look = { lit: boolean; end: number; lim?: number };
+/** One wave: the state it brings, its dots, where it starts in this bar's px and when, how far it travels, and how far it has to go to pass this bar. */
+type Ring = { to: Look; raw: Raw[]; o: readonly [number, number]; t0: number; ms: number; reach: number; far: number };
+/** The waves on one bar: the state under them, then each wave on top of the one before; `pending` are changes not placed yet. */
+type Waves = { base: Look; baseRaw: Raw[]; rings: Ring[]; pending: Look[]; now: number };
+
 /** One bar's dither or glow fill, start to value, with the solid cap that shows where the value is, and its entrance. In px along the track. */
-function BarCells({ look, lit, end, lim, w, seed, id, delay, on }: { look: "dither" | "glow"; lit: boolean; end: number; lim?: number; w: number; seed: number; id: string; delay: string; on: boolean }) {
+function BarCells({ look, lit, end, lim, w, seed, id, delay, on, hub, calm }: { look: "dither" | "glow"; lit: boolean; end: number; lim?: number; w: number; seed: number; id: string; delay: string; on: boolean; hub: { current: WaveHub }; calm: boolean }) {
   const h = 16;
+  const svg = useRef<SVGSVGElement>(null);
+  const [seen, setSeen] = useState<Look>({ lit, end, lim });
+  const [waves, setWaves] = useState<Waves | null>(null);
+  const [point, setPoint] = useState({ on, lit, quiet: false });
+  if (point.on !== on) setPoint({ on, lit, quiet: false });
+  if (seen.lit !== lit || seen.end !== end || seen.lim !== lim) {
+    const next = { lit, end, lim };
+    setSeen(next);
+    if (look === "dither" && calm && (seen.lit !== lit || (seen.lim == null) !== (lim == null)) && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      if (on) setPoint((v) => ({ ...v, quiet: true }));
+      setWaves((v) => (v ? { ...v, pending: [...v.pending, next] } : { base: seen, baseRaw: ditherRaw(seen.lit, seen.end, seen.lim, h, seed), rings: [], pending: [next], now: 0 }));
+    } else if (waves) setWaves(null);
+  }
+  const waving = waves != null;
+  useEffect(() => {
+    if (!waving) return;
+    let raf = 0;
+    const tick = (now: number) => {
+      raf = requestAnimationFrame(tick);
+      const el = svg.current;
+      const chart = el?.closest(".bch");
+      if (!el || !chart) return setWaves(null);
+      const place = (to: Look): Ring => {
+        const r = el.getBoundingClientRect();
+        const c = chart.getBoundingClientRect();
+        const rtl = el.matches(":dir(rtl)");
+        const at0 = hub.current;
+        let at = at0.press && now - at0.press.t < 1000 ? at0.press : at0.from && now - at0.from.t < 100 ? at0.from : null;
+        if (!at) at = at0.from = { x: rtl ? r.right - to.end : r.left + to.end, y: r.top + h / 2, t: now };
+        const o = [rtl ? r.right - at.x : at.x - r.left, at.y - r.top] as const;
+        const corner = (xs: number[], ys: number[], x: number, y: number) => Math.max(...xs.flatMap((cx) => ys.map((cy) => Math.hypot(cx - x, cy - y))));
+        const pad = WAVE.jitter + WAVE.crest;
+        return { to, raw: ditherRaw(to.lit, to.end, to.lim, h, seed), o, t0: now, ms: msOf(el, "--garage-duration-long", 900), reach: corner([c.left, c.right], [c.top, c.bottom], at.x, at.y) + pad, far: corner([0, to.end], [0, h], o[0], o[1]) + pad };
+      };
+      setWaves((v) => {
+        if (!v) return v;
+        const rings = [...v.rings, ...v.pending.map(place)];
+        let k = rings.length - 1;
+        while (k >= 0 && spread((now - rings[k].t0) / rings[k].ms) * rings[k].reach <= rings[k].far) k--;
+        if (k === rings.length - 1) return null;
+        return k < 0 ? { ...v, rings, pending: [], now } : { base: rings[k].to, baseRaw: rings[k].raw, rings: rings.slice(k + 1), pending: [], now };
+      });
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the waves run from their own state until the last has passed
+  }, [waving]);
+  const glow = look === "glow";
+  const capOf = (l: Look) => (l.lim != null ? "var(--bch-over)" : l.lit ? "var(--bch-highlight)" : "var(--bch-bar)");
+  if (!glow && waves && waves.rings.length) {
+    const { baseRaw, rings, now } = waves;
+    const fronts = rings.map((g) => spread((now - g.t0) / g.ms) * g.reach);
+    const crest = (v: number) => Math.max(0, 1 - v / WAVE.crest);
+    const raws = [baseRaw, ...rings.map((g) => g.raw)];
+    const own = raws.map((rw) => rw.map((r) => {
+      const ks = new Int8Array(r.cells.length).fill(-1);
+      const qs = new Float32Array(r.cells.length);
+      r.cells.forEach((c, ci) => {
+        const x = r.dx + c.a + 1.5, y = c.c + 1.5, th = thresholdOf(c) * WAVE.jitter;
+        for (let k = rings.length - 1; k >= 0; k--) {
+          const v = fronts[k] - Math.hypot(x - rings[k].o[0], y - rings[k].o[1]) - th;
+          if (v > 0) {
+            ks[ci] = k;
+            qs[ci] = v;
+            break;
+          }
+        }
+      });
+      return { ks, qs };
+    }));
+    const dots = raws.flatMap((rw, i) =>
+      dotParts(rw, (c, r, ci, j) => {
+        const k = own[i][j].ks[ci];
+        if (k !== i - 1) return 0;
+        return k >= 0 && crest(own[i][j].qs[ci]) > thresholdOf(c) * 0.9 ? Math.min(3, c.end + 2) : dotSize(c, r.role === "over");
+      }),
+    );
+    const lights = rings.flatMap((g, i) =>
+      [1, 2, 3, 4].flatMap((n) =>
+        dotParts(g.raw, (c, _, ci, j) => (own[i + 1][j].ks[ci] === i && Math.ceil(crest(own[i + 1][j].qs[ci]) * 4) === n ? Math.min(3, c.end + 2) : 0)).map((p) => ({ ...p, n })),
+      ),
+    );
+    const lightOf = (role: Raw["role"]) => (role === "lit" ? "var(--bch-ramp-tip)" : role === "over" ? "var(--bch-over-tip)" : "var(--bch-band-lit)");
+    let capAt = rings.length - 1;
+    while (capAt >= 0 && fronts[capAt] <= Math.hypot(end - 1 - rings[capAt].o[0], h / 2 - rings[capAt].o[1])) capAt--;
+    return (
+      <svg ref={svg} className={`bch-fx bch-fx-${look}`} width={w} height={h} aria-hidden="true">
+        {dots.map((p, i) => <Cells key={i} look={look} role={p.role} cells={p.cells} size={p.size} at={p.at} paint={PAINT} />)}
+        {lights.map((p, i) => (
+          <Cells key={i} look={look} role="rest" cells={p.cells} size={p.size} at={p.at}
+            paint={{ ...PAINT, rest: `color-mix(in srgb,${lightOf(p.role)} ${Math.round((p.n / 4) * (p.role === "rest" ? WAVE.rest : WAVE.lit) * 100)}%,transparent)` }} />
+        ))}
+        {end >= 2 && <rect x={end - 2} y={0} width={2} height={h} style={{ fill: capOf(capAt < 0 ? waves.base : rings[capAt].to) }} />}
+      </svg>
+    );
+  }
   const role = lit ? "lit" : "rest";
   const cells = (dense?: number) => [
     visualCells({ look, role, across: h, reach: lim == null ? end : lim - 1, seed, dense, under: dense == null }),
     lim == null ? null : visualCells({ look, role: "over", across: h, reach: end - lim - 1, seed, dense, under: dense == null }),
   ] as const;
-  const [main, over] = cells();
-  const glow = look === "glow";
+  const raw = glow ? null : ditherRaw(lit, end, lim, h, seed);
+
   const cap = lim != null ? "var(--bch-over)" : glow && lit ? "var(--bch-glow-high)" : lit ? "var(--bch-highlight)" : "var(--bch-bar)";
   const hot = lim != null ? "var(--bch-over-run-hot)" : glow ? "var(--bch-glow-run-hot)" : "var(--bch-run-hot)";
   const partsOf = ([m, o]: ReturnType<typeof cells>) => {
@@ -644,12 +811,12 @@ function BarCells({ look, lit, end, lim, w, seed, id, delay, on }: { look: "dith
     if (o) ps.push({ role: "over", ...o, at: (c) => [lim! + 1 + c.a, c.c] });
     return ps;
   };
-  const parts = partsOf([main, over]);
-  // pointed at, dither's pixels close up to whole and its cap goes bright
-  const whole = on && !glow ? partsOf(cells(Infinity)) : null;
+  const parts = raw ? barDots(lit, end, lim) : partsOf(cells());
+  // pointed at, dither's dots close up a step and its cap goes bright
+  const whole = on && raw ? barDots(lit, end, lim, 1) : null;
   return (
     <>
-    <svg className={`bch-fx bch-fx-${look}`} width={w} height={h} aria-hidden="true">
+    <svg ref={svg} className={`bch-fx bch-fx-${look}`} width={w} height={h} aria-hidden="true">
       <FxMark id={id} pre="bch" look={look} lit={lit} len={end} front="" delay={delay} parts={parts} paint={PAINT}
         cap={end >= 2 && (
           <>
@@ -660,7 +827,7 @@ function BarCells({ look, lit, end, lim, w, seed, id, delay, on }: { look: "dith
         hot={end >= 2 && <rect x={end - 2} y={0} width={2} height={h} style={{ fill: hot }} />}
         flash={lim != null && <rect x={lim - 1} y={-6} width={2} height={h + 12} style={{ fill: "var(--bch-over)" }} />} />
     </svg>
-    {on && lit && (
+    {on && lit && point.lit && !point.quiet && (
       <svg className="bch-fx bch-band" width={end} height={h} aria-hidden="true">
         <LitCells look={look} parts={whole ?? parts} colour={glow ? "var(--bch-band-glow)" : "var(--bch-band-dither)"} over="var(--bch-band-over)" id={`${id}k`} bloom="var(--bch-bloom)" />
       </svg>
@@ -669,7 +836,7 @@ function BarCells({ look, lit, end, lim, w, seed, id, delay, on }: { look: "dith
   );
 }
 
-export function BarChart({ data = NONE, highlight, limit, onLimitChange, sort = "desc", format, labels, className, replayKey = 0, visual = "solid", status = "ready" }: BarChartProps) {
+export function BarChart({ data = NONE, highlight, limit, onLimitChange, onHighlightChange, sort = "desc", format, labels, className, replayKey = 0, visual = "solid", status = "ready" }: BarChartProps) {
   const t = labels ? { ...BAR_CHART_LABELS, ...labels } : BAR_CHART_LABELS;
   const fmt = format ?? plain;
   const wrap = useRef<HTMLDivElement>(null);
@@ -687,6 +854,12 @@ export function BarChart({ data = NONE, highlight, limit, onLimitChange, sort = 
   const uid = useId().replace(/[^a-zA-Z0-9]/g, "");
   const [tw, setTw] = useState(0);
   const fx = visual === "solid" ? null : visual;
+  const hub = useRef<WaveHub>({ press: null, from: null });
+  useEffect(() => {
+    const at = (e: globalThis.PointerEvent) => { hub.current.press = { x: e.clientX, y: e.clientY, t: performance.now() }; };
+    document.addEventListener("pointerdown", at, true);
+    return () => document.removeEventListener("pointerdown", at, true);
+  }, []);
 
   // A bar that changes rank keeps its row and slides to its new place, instead of the row being redrawn.
   useLayoutEffect(() => {
@@ -805,6 +978,8 @@ export function BarChart({ data = NONE, highlight, limit, onLimitChange, sort = 
   const lim = hasLimit ? pct(lv, max) : 0;
   const cur = !loading && active != null && active < rows.length ? rows[active] : null;
   const curNote = cur ? limitNote(cur.value, lv, fmt, t) : "";
+  const [pointAt, setPointAt] = useState<{ i: number | null; lit: boolean }>({ i: null, lit: false });
+  if (pointAt.i !== active) setPointAt({ i: active, lit: !!cur && (none || marked.includes(cur.label)) });
 
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
     if (loading || !rows.length) return;
@@ -819,6 +994,16 @@ export function BarChart({ data = NONE, highlight, limit, onLimitChange, sort = 
     else if (e.key === "Home") next = 0;
     else if (e.key === "End") next = rows.length - 1;
     else if (e.key === "Escape") next = null;
+    else if ((e.key === "Enter" || e.key === " ") && onHighlightChange && active != null && active < rows.length) {
+      e.preventDefault();
+      const track = list.current?.children[active]?.querySelector(".bch-track")?.getBoundingClientRect();
+      if (track) {
+        const x = (pct(rows[active].value, max) / 100) * track.width;
+        hub.current.press = { x: rtl ? track.right - x : track.left + x, y: track.top + track.height / 2, t: e.timeStamp };
+      }
+      onHighlightChange(rows[active].label);
+      return;
+    }
     if (next === undefined) return;
     e.preventDefault();
     setByKey(true);
@@ -880,7 +1065,7 @@ export function BarChart({ data = NONE, highlight, limit, onLimitChange, sort = 
           </span>
         </div>
       )}
-      <ol ref={list} className={`bch-rows${none ? " bch-all" : ""}${cur ? " bch-some" : ""}`} key={run} aria-hidden="true"
+      <ol ref={list} className={`bch-rows${none ? " bch-all" : ""}${cur ? " bch-some" : ""}${onHighlightChange ? " bch-pick" : ""}`} key={run} aria-hidden="true"
         onPointerLeave={(e) => e.pointerType === "mouse" && setActive(null)}>
         {rows.map((b, i) => {
           const v = pct(b.value, max);
@@ -903,6 +1088,7 @@ export function BarChart({ data = NONE, highlight, limit, onLimitChange, sort = 
                 setByKey(false);
                 setActive(i === active ? null : i);
               }}
+              onClick={onHighlightChange && ((e) => !(e.target as Element).closest(".bch-tick") && onHighlightChange(b.label))}
             >
               <div className="bch-head">
                 <span className="bch-name">{b.label}</span>
@@ -918,10 +1104,10 @@ export function BarChart({ data = NONE, highlight, limit, onLimitChange, sort = 
                   </i>
                   {over && <i className="bch-over" style={{ insetInlineStart: `calc(${lim}% + 1px)`, width: `max(0px, calc(${v}% * var(--bch-grow) - ${lim}% - 1px))` }}>{!fx && <b className="bch-solid" />}</i>}
                   {/* the band of light: once on the asked-about bar each time it is pointed at */}
-                  {!fx && on && (none || marked.includes(b.label)) && <i className="bch-band" style={{ width: `${v}%` }} />}
+                  {!fx && on && pointAt.lit && (none || marked.includes(b.label)) && <i className="bch-band" style={{ width: `${v}%` }} />}
                   {fx && tw > 0 && (
                     <BarCells look={fx} lit={none || marked.includes(b.label)} end={Math.round((v / 100) * tw)} lim={over ? Math.round((lim / 100) * tw) : undefined}
-                      w={tw} seed={data.indexOf(b)} id={`${uid}r${i}`} delay={`${i * 45}ms`} on={on} />
+                      w={tw} seed={data.indexOf(b)} id={`${uid}r${i}`} delay={`${i * 45}ms`} on={on} hub={hub} calm={ph === "done" && held == null} />
                   )}
                 </div>
                 {hasLimit && <i {...grab} className={`bch-tick${over ? " bch-cross" : ""}${movable ? " bch-grab" : ""}`} style={{ insetInlineStart: `${lim}%`, ...(over ? { "--x": settleAt(lim / v) } : {}) } as CSSProperties} />}
@@ -982,6 +1168,7 @@ export const BAR_CHART_CSS = `
 .bch-grab::before{content:"";position:absolute;top:0;bottom:0;width:var(--bch-grab);margin-inline-start:var(--bch-grab-back)}
 .bch-rows{display:grid;gap:var(--garage-row-gap,12px);margin:0;padding:0;list-style:none}
 .bch-row{position:relative;transition:transform var(--garage-duration-move,.5s) var(--garage-ease-settle,cubic-bezier(.22,1,.36,1))}
+.bch-pick .bch-row{cursor:pointer}
 .bch-head{display:flex;justify-content:space-between;align-items:baseline;gap:var(--garage-value-gap,12px);margin-bottom:var(--garage-label-gap,4px)}
 .bch-name{min-width:0;overflow-wrap:anywhere}
 .bch-val{flex:none}

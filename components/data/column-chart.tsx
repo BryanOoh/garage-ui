@@ -307,9 +307,9 @@ export function FxMark({ id, pre, look, lit, len, front, delay, parts, paint, ca
             <Cells key={i} look={look} role={p.role} cells={glow ? p.cells : p.cells.filter((c) => c.lv === lv)} size={p.size} at={p.at} paint={paint}
               id={`${id}p${i}`} blur={glow && p.role !== "rest" ? `${id}b` : undefined} />
           ))}
-          {lv === 0 && cap}
         </g>
       ))}
+      {cap && <g mask={`url(#${id}f0)`}>{cap}</g>}
       {lit && (
         <>
           <g mask={`url(#${id}t)`}>
@@ -739,8 +739,8 @@ function dotParts(raw: readonly Raw[], h: number, size: (c: Cell, r: Raw, i: num
   });
 }
 
-/** A column's state: asked about or not, its height and where the limit crosses it, in px up from the base, and whether the chart has a limit. */
-type Look = { lit: boolean; len: number; lim?: number; limited?: boolean };
+/** A column's state: asked about or not, its height and where the limit crosses it, in px up from the base, and what the chart is asked (`ask`). */
+type Look = { lit: boolean; len: number; lim?: number; ask?: string };
 
 // the part past the limit starts 2px above the limit line, like the solid fill
 const ditherRaw = ({ lit, len, lim }: Look, w: number, seed: number): Raw[] => [
@@ -782,18 +782,18 @@ type Ring = { to: Look; raw: Raw[]; o: readonly [number, number]; t0: number; ms
 type Waves = { base: Look; baseRaw: Raw[]; rings: Ring[]; pending: Look[]; now: number };
 
 /** One column's dither or glow fill, base to value, with the solid cap that shows where the value is, and its entrance. In px from the column's top left. */
-function ColumnCells({ look, lit, w, h, cut, seed, id, delay, on, hub, calm, limited }: { look: "dither" | "glow"; lit: boolean; w: number; h: number; cut: number | null; seed: number; id: string; delay: string; on: boolean; hub: { current: WaveHub }; calm: boolean; limited: boolean }) {
+function ColumnCells({ look, lit, w, h, cut, seed, id, delay, on, hub, calm, ask }: { look: "dither" | "glow"; lit: boolean; w: number; h: number; cut: number | null; seed: number; id: string; delay: string; on: boolean; hub: { current: WaveHub }; calm: boolean; ask: string }) {
   const lim = cut == null ? undefined : h - Math.max(0, cut);
   const svg = useRef<SVGSVGElement>(null);
-  const [seen, setSeen] = useState<Look>({ lit, len: h, lim, limited });
+  const [seen, setSeen] = useState<Look>({ lit, len: h, lim, ask });
   const [waves, setWaves] = useState<Waves | null>(null);
   const [point, setPoint] = useState({ on, lit, quiet: false });
   if (point.on !== on) setPoint({ on, lit, quiet: false });
-  if (seen.lit !== lit || seen.len !== h || seen.lim !== lim || seen.limited !== limited) {
-    const next = { lit, len: h, lim, limited };
+  if (seen.lit !== lit || seen.len !== h || seen.lim !== lim || seen.ask !== ask) {
+    const next = { lit, len: h, lim, ask };
     setSeen(next);
-    // a wave when the question changes or the chart's limit comes or goes, not when a moved limit crosses a column
-    if (look === "dither" && calm && (seen.lit !== lit || seen.limited !== limited) && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    // a change of question or a limit coming or going crosses every column, the unchanged ones too; a moved limit does not
+    if (look === "dither" && calm && seen.ask !== ask && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
       if (on) setPoint((v) => ({ ...v, quiet: true }));
       setWaves((v) => (v ? { ...v, pending: [...v.pending, next] } : { base: seen, baseRaw: ditherRaw(seen, w, seed), rings: [], pending: [next], now: 0 }));
     } else if (waves) setWaves(null);
@@ -833,7 +833,7 @@ function ColumnCells({ look, lit, w, h, cut, seed, id, delay, on, hub, calm, lim
   }, [waving]);
   const glow = look === "glow";
   const capOf = (l: Look) => (l.lim != null ? "var(--cch-over)" : l.lit ? "var(--cch-highlight)" : "var(--cch-column)");
-  if (!glow && waves && waves.rings.length) {
+  if (!glow && waves) {
     const { baseRaw, rings, now } = waves;
     const fronts = rings.map((g) => spread((now - g.t0) / g.ms) * g.reach);
     const crest = (v: number) => Math.max(0, 1 - v / WAVE.crest);
@@ -858,7 +858,7 @@ function ColumnCells({ look, lit, w, h, cut, seed, id, delay, on, hub, calm, lim
       dotParts(rw, h, (c, r, ci, j) => {
         const k = own[i][j].ks[ci];
         if (k !== i - 1) return 0;
-        return k >= 0 && crest(own[i][j].qs[ci]) > thresholdOf(c) * 0.9 ? Math.min(3, c.end + 2) : dotSize(c, r.role === "over");
+        return k >= 0 && crest(own[i][j].qs[ci]) > thresholdOf(c) * 0.9 ? Math.min(3, c.end + 2) : dotSize(c, r.role === "over", on ? 1 : 0);
       }),
     );
     const lights = rings.flatMap((g, i) =>
@@ -870,13 +870,13 @@ function ColumnCells({ look, lit, w, h, cut, seed, id, delay, on, hub, calm, lim
     let capAt = rings.length - 1;
     while (capAt >= 0 && fronts[capAt] <= Math.hypot(w / 2 - rings[capAt].o[0], 1 - rings[capAt].o[1])) capAt--;
     return (
-      <svg ref={svg} className={`cch-fx cch-fx-${look}`} width={w} height={h} aria-hidden="true">
+      <svg ref={svg} className={`cch-fx cch-fx-${look} cch-wave`} width={w} height={h} aria-hidden="true">
         {dots.map((p, i) => <Cells key={i} look={look} role={p.role} cells={p.cells} size={p.size} at={p.at} paint={PAINT} />)}
         {lights.map((p, i) => (
           <Cells key={i} look={look} role="rest" cells={p.cells} size={p.size} at={p.at}
             paint={{ ...PAINT, rest: `color-mix(in srgb,${lightOf(p.role)} ${Math.round((p.n / 4) * (p.role === "rest" ? WAVE.rest : WAVE.lit) * 100)}%,transparent)` }} />
         ))}
-        {h >= 2 && <rect x={0} y={0} width={w} height={2} style={{ fill: capOf(capAt < 0 ? waves.base : rings[capAt].to) }} />}
+        {h >= 2 && <rect x={0} y={0} width={w} height={2} style={{ fill: on ? "var(--cch-cap-hot)" : capOf(capAt < 0 ? waves.base : rings[capAt].to) }} />}
       </svg>
     );
   }
@@ -1031,6 +1031,7 @@ export function ColumnChart({ data = NONE, highlight, limit, onLimitChange, onHi
   const marked = asList(highlight);
   // gray only means "not the one asked about": with none asked about, every column takes the accent
   const none = !data.some((d) => marked.includes(d.label));
+  const ask = `${lv !== undefined} ${none ? "" : marked.join("\n")}`;
   const cur = !loading && active != null && active < n ? active : null;
   const movable = lv !== undefined && !!onLimitChange && !loading;
   // while the limit is dragged the scale holds still, so its name stays under the pointer
@@ -1187,7 +1188,7 @@ export function ColumnChart({ data = NONE, highlight, limit, onLimitChange, onHi
               {!fx && c.i === cur && pointAt.lit && (none || c.hl) && <i className="cch-band" style={{ "--cch-band-thick": `${c.w}px` } as CSSProperties} />}
               {fx && (
                 <ColumnCells look={fx} lit={none || c.hl} w={Math.round(c.w)} h={Math.round(lay.B - c.top)} cut={c.cut == null ? null : Math.round(c.cut - c.top)} seed={c.i} id={`${uid}c${c.i}`}
-                  delay={`${Math.round((c.i / Math.max(1, n)) * 300)}ms`} on={c.i === cur} hub={hub} calm={ph === "done" && held == null} limited={lv !== undefined} />
+                  delay={`${Math.round((c.i / Math.max(1, n)) * 300)}ms`} on={c.i === cur} hub={hub} calm={ph === "done" && held == null} ask={ask} />
               )}
             </div>
           ))}
@@ -1291,7 +1292,7 @@ export const COLUMN_CHART_CSS = `
 .cch-plot .cch-strong{font-weight:var(--garage-weight-strong,600);color:var(--cch-text-strong)}
 .cch-plot .cch-pill{line-height:20px;border-radius:10px;background:var(--cch-text-strong);color:var(--cch-surface)}
 .cch-col{position:absolute;transform-origin:bottom;transition:opacity var(--garage-duration-state,.15s) ease,top var(--garage-duration-move,.5s) var(--garage-ease-settle,cubic-bezier(.22,1,.36,1)),height var(--garage-duration-move,.5s) var(--garage-ease-settle,cubic-bezier(.22,1,.36,1)),inset-inline-start var(--garage-duration-move,.5s) var(--garage-ease-settle,cubic-bezier(.22,1,.36,1)),width var(--garage-duration-move,.5s) var(--garage-ease-settle,cubic-bezier(.22,1,.36,1))}
-.cch-some .cch-col:not(.cch-on){opacity:var(--garage-dim,.35)}
+.cch-some:not(:has(.cch-wave)) .cch-col:not(.cch-on){opacity:var(--garage-dim,.35)}
 .cch-col i{inset-inline:0;transition:height var(--garage-duration-move,.5s) var(--garage-ease-settle,cubic-bezier(.22,1,.36,1))}
 .cch-in{bottom:0;background:var(--cch-column);border-radius:var(--garage-radius-mark,4px) var(--garage-radius-mark,4px) 0 0}
 .cch-hl .cch-in,.cch-all .cch-in{background:var(--cch-highlight)}

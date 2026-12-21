@@ -307,9 +307,9 @@ export function FxMark({ id, pre, look, lit, len, front, delay, parts, paint, ca
             <Cells key={i} look={look} role={p.role} cells={glow ? p.cells : p.cells.filter((c) => c.lv === lv)} size={p.size} at={p.at} paint={paint}
               id={`${id}p${i}`} blur={glow && p.role !== "rest" ? `${id}b` : undefined} />
           ))}
-          {lv === 0 && cap}
         </g>
       ))}
+      {cap && <g mask={`url(#${id}f0)`}>{cap}</g>}
       {lit && (
         <>
           <g mask={`url(#${id}t)`}>
@@ -692,24 +692,25 @@ function spread(x: number): number {
 /** Where the last press on the page landed, and where a wave with no press starts. Shared by the bars. */
 type Press = { x: number; y: number; t: number };
 type WaveHub = { press: Press | null; from: Press | null };
-type Look = { lit: boolean; end: number; lim?: number };
+type Look = { lit: boolean; end: number; lim?: number; ask: string };
 /** One wave: the state it brings, its dots, where it starts in this bar's px and when, how far it travels, and how far it has to go to pass this bar. */
 type Ring = { to: Look; raw: Raw[]; o: readonly [number, number]; t0: number; ms: number; reach: number; far: number };
 /** The waves on one bar: the state under them, then each wave on top of the one before; `pending` are changes not placed yet. */
 type Waves = { base: Look; baseRaw: Raw[]; rings: Ring[]; pending: Look[]; now: number };
 
 /** One bar's dither or glow fill, start to value, with the solid cap that shows where the value is, and its entrance. In px along the track. */
-function BarCells({ look, lit, end, lim, w, seed, id, delay, on, hub, calm }: { look: "dither" | "glow"; lit: boolean; end: number; lim?: number; w: number; seed: number; id: string; delay: string; on: boolean; hub: { current: WaveHub }; calm: boolean }) {
+function BarCells({ look, lit, end, lim, w, seed, id, delay, on, hub, calm, ask }: { look: "dither" | "glow"; lit: boolean; end: number; lim?: number; w: number; seed: number; id: string; delay: string; on: boolean; hub: { current: WaveHub }; calm: boolean; ask: string }) {
   const h = 16;
   const svg = useRef<SVGSVGElement>(null);
-  const [seen, setSeen] = useState<Look>({ lit, end, lim });
+  const [seen, setSeen] = useState<Look>({ lit, end, lim, ask });
   const [waves, setWaves] = useState<Waves | null>(null);
   const [point, setPoint] = useState({ on, lit, quiet: false });
   if (point.on !== on) setPoint({ on, lit, quiet: false });
-  if (seen.lit !== lit || seen.end !== end || seen.lim !== lim) {
-    const next = { lit, end, lim };
+  if (seen.lit !== lit || seen.end !== end || seen.lim !== lim || seen.ask !== ask) {
+    const next = { lit, end, lim, ask };
     setSeen(next);
-    if (look === "dither" && calm && (seen.lit !== lit || (seen.lim == null) !== (lim == null)) && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    // a change of question or a limit coming or going crosses every bar, the unchanged ones too; a moved limit does not
+    if (look === "dither" && calm && seen.ask !== ask && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
       if (on) setPoint((v) => ({ ...v, quiet: true }));
       setWaves((v) => (v ? { ...v, pending: [...v.pending, next] } : { base: seen, baseRaw: ditherRaw(seen.lit, seen.end, seen.lim, h, seed), rings: [], pending: [next], now: 0 }));
     } else if (waves) setWaves(null);
@@ -750,7 +751,7 @@ function BarCells({ look, lit, end, lim, w, seed, id, delay, on, hub, calm }: { 
   }, [waving]);
   const glow = look === "glow";
   const capOf = (l: Look) => (l.lim != null ? "var(--bch-over)" : l.lit ? "var(--bch-highlight)" : "var(--bch-bar)");
-  if (!glow && waves && waves.rings.length) {
+  if (!glow && waves) {
     const { baseRaw, rings, now } = waves;
     const fronts = rings.map((g) => spread((now - g.t0) / g.ms) * g.reach);
     const crest = (v: number) => Math.max(0, 1 - v / WAVE.crest);
@@ -775,7 +776,7 @@ function BarCells({ look, lit, end, lim, w, seed, id, delay, on, hub, calm }: { 
       dotParts(rw, (c, r, ci, j) => {
         const k = own[i][j].ks[ci];
         if (k !== i - 1) return 0;
-        return k >= 0 && crest(own[i][j].qs[ci]) > thresholdOf(c) * 0.9 ? Math.min(3, c.end + 2) : dotSize(c, r.role === "over");
+        return k >= 0 && crest(own[i][j].qs[ci]) > thresholdOf(c) * 0.9 ? Math.min(3, c.end + 2) : dotSize(c, r.role === "over", on ? 1 : 0);
       }),
     );
     const lights = rings.flatMap((g, i) =>
@@ -787,13 +788,13 @@ function BarCells({ look, lit, end, lim, w, seed, id, delay, on, hub, calm }: { 
     let capAt = rings.length - 1;
     while (capAt >= 0 && fronts[capAt] <= Math.hypot(end - 1 - rings[capAt].o[0], h / 2 - rings[capAt].o[1])) capAt--;
     return (
-      <svg ref={svg} className={`bch-fx bch-fx-${look}`} width={w} height={h} aria-hidden="true">
+      <svg ref={svg} className={`bch-fx bch-fx-${look} bch-wave`} width={w} height={h} aria-hidden="true">
         {dots.map((p, i) => <Cells key={i} look={look} role={p.role} cells={p.cells} size={p.size} at={p.at} paint={PAINT} />)}
         {lights.map((p, i) => (
           <Cells key={i} look={look} role="rest" cells={p.cells} size={p.size} at={p.at}
             paint={{ ...PAINT, rest: `color-mix(in srgb,${lightOf(p.role)} ${Math.round((p.n / 4) * (p.role === "rest" ? WAVE.rest : WAVE.lit) * 100)}%,transparent)` }} />
         ))}
-        {end >= 2 && <rect x={end - 2} y={0} width={2} height={h} style={{ fill: capOf(capAt < 0 ? waves.base : rings[capAt].to) }} />}
+        {end >= 2 && <rect x={end - 2} y={0} width={2} height={h} style={{ fill: on ? "var(--bch-cap-hot)" : capOf(capAt < 0 ? waves.base : rings[capAt].to) }} />}
       </svg>
     );
   }
@@ -975,6 +976,7 @@ export function BarChart({ data = NONE, highlight, limit, onLimitChange, onHighl
   const marked = asList(highlight);
   // gray only means "not the one asked about": with none asked about, every bar takes the accent
   const none = !rows.some((b) => marked.includes(b.label));
+  const ask = `${hasLimit} ${none ? "" : marked.join("\n")}`;
   const lim = hasLimit ? pct(lv, max) : 0;
   const cur = !loading && active != null && active < rows.length ? rows[active] : null;
   const curNote = cur ? limitNote(cur.value, lv, fmt, t) : "";
@@ -1107,7 +1109,7 @@ export function BarChart({ data = NONE, highlight, limit, onLimitChange, onHighl
                   {!fx && on && pointAt.lit && (none || marked.includes(b.label)) && <i className="bch-band" style={{ width: `${v}%` }} />}
                   {fx && tw > 0 && (
                     <BarCells look={fx} lit={none || marked.includes(b.label)} end={Math.round((v / 100) * tw)} lim={over ? Math.round((lim / 100) * tw) : undefined}
-                      w={tw} seed={data.indexOf(b)} id={`${uid}r${i}`} delay={`${i * 45}ms`} on={on} hub={hub} calm={ph === "done" && held == null} />
+                      w={tw} seed={data.indexOf(b)} id={`${uid}r${i}`} delay={`${i * 45}ms`} on={on} hub={hub} calm={ph === "done" && held == null} ask={ask} />
                   )}
                 </div>
                 {hasLimit && <i {...grab} className={`bch-tick${over ? " bch-cross" : ""}${movable ? " bch-grab" : ""}`} style={{ insetInlineStart: `${lim}%`, ...(over ? { "--x": settleAt(lim / v) } : {}) } as CSSProperties} />}
@@ -1175,7 +1177,7 @@ export const BAR_CHART_CSS = `
 .bch-hl .bch-name,.bch-hl .bch-val,.bch-on .bch-name{font-weight:var(--garage-weight-strong,600);color:var(--bch-text-strong)}
 .bch-track{position:relative;height:var(--garage-bar,16px)}
 .bch-bar{position:absolute;inset:0;transition:opacity var(--garage-duration-state,.15s) ease}
-.bch-some .bch-row:not(.bch-on) .bch-bar{opacity:var(--garage-dim,.35)}
+.bch-some:not(:has(.bch-wave)) .bch-row:not(.bch-on) .bch-bar{opacity:var(--garage-dim,.35)}
 .bch-bar i{position:absolute;top:0;bottom:0;inset-inline-start:0;transition:width var(--garage-duration-move,.5s) var(--garage-ease-settle,cubic-bezier(.22,1,.36,1)),left var(--garage-duration-move,.5s) var(--garage-ease-settle,cubic-bezier(.22,1,.36,1)),right var(--garage-duration-move,.5s) var(--garage-ease-settle,cubic-bezier(.22,1,.36,1))}
 .bch-in{background:var(--bch-bar);border-radius:0;border-start-end-radius:var(--garage-radius-mark,4px);border-end-end-radius:var(--garage-radius-mark,4px)}
 .bch-hl .bch-in,.bch-all .bch-in{background:var(--bch-highlight)}

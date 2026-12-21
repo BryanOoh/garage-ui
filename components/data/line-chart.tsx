@@ -326,9 +326,9 @@ export function FxMark({ id, pre, look, lit, len, front, delay, parts, paint, ca
             <Cells key={i} look={look} role={p.role} cells={glow ? p.cells : p.cells.filter((c) => c.lv === lv)} size={p.size} at={p.at} paint={paint}
               id={`${id}p${i}`} blur={glow && p.role !== "rest" ? `${id}b` : undefined} />
           ))}
-          {lv === 0 && cap}
         </g>
       ))}
+      {cap && <g mask={`url(#${id}f0)`}>{cap}</g>}
       {lit && (
         <>
           <g mask={`url(#${id}t)`}>

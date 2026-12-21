@@ -197,15 +197,16 @@ function fit(s: string, maxW: number, measure: Measure, bold = false): string {
   return `${n}…`;
 }
 
-/** How the flows are filled: solid (the default: as drawn, with grain), dither (2px squares; a thinner flow is denser, so it keeps its shape, and the flows asked about grow denser along their way) or glow (4px cells; the flows asked about are lit and bloom, more of them toward their end, and now and then a cell sparks violet, pink or hot). */
+/** How the flows are filled: solid (the default: as drawn, with grain), dither (2px squares; gray flows an even checkerboard, a thin one whole, and the flows asked about grow denser along their way) or glow (4px cells; the flows asked about are lit and bloom, more of them toward their end, and now and then a cell sparks violet, pink or hot). */
 export type Visual = "solid" | "dither" | "glow";
 
 /**
- * Dither's numbers: its grid; a gray flow's density, `thick` less its thickness over `per`
- * px, kept between `least` and `most`; and the density of the flows asked about, `from` plus
- * `rise` times how far along they are, to the power `curve`.
+ * Dither's numbers: its grid; a gray flow's density, `gray`, the same everywhere so the field of
+ * flows is an even, quiet texture, and whole for a flow under `thin` px so it keeps its shape;
+ * and the density of the flows asked about, `from` plus `rise` times how far along they are, to
+ * the power `curve`.
  */
-const LOOK = { size: 2, step: 3, thick: 1.3, per: 45, least: 0.6, most: 1.1, from: 0.5, rise: 0.6, curve: 1.3 };
+const LOOK = { size: 2, step: 3, gray: 0.5, thin: 9, from: 0.5, rise: 0.6, curve: 1.3 };
 /**
  * Glow's numbers: 4px cells on a 5px grid with a rounded corner. A cell of a flow asked about
  * is lit when its noise is under `lit` plus `rise` times how far along the flows it is, so more
@@ -254,8 +255,8 @@ const LIGHT = { angle: 114, half: 48 };
 const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
 /** How many of the 16 cells in a Bayer block a density keeps. */
 export const kept = (dense: number) => Math.max(0, Math.min(16, Math.ceil(16 * dense - 0.5)));
-/** A gray flow's density: the thinner the flow, the denser, so a thin flow is a whole strip of squares. */
-export const grayDense = (h: number) => Math.max(LOOK.least, Math.min(LOOK.most, LOOK.thick - h / LOOK.per));
+/** A gray flow's density: even, and whole for a thin flow, so it is a strip of squares. */
+export const grayDense = (h: number) => (h < LOOK.thin ? 1 : LOOK.gray);
 /** The squares of one 4x4 Bayer block that `n` keeps. */
 const blockCells = (n: number) => {
   let d = "";

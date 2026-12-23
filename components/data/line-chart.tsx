@@ -881,6 +881,43 @@ function LineCells({ look, xs, ys, base, id, delay }: { look: "dither" | "glow";
   }, [look, key, id, delay]);
 }
 
+/** In glow, the share of the asked-about line's lit cells that twinkle, how many groups they start in, one after another across a beat, and how many beats each twinkles for. */
+const TWINKLE = { share: 1 / 10, phases: 8, beats: 3 };
+
+/**
+ * The cells that twinkle, picked by noise: a pale copy with its bloom over each, as strong at its brightest as its place
+ * in the fill, so the fill still fades toward the base. Each group is an SVG of its own, which the browser fades as one
+ * finished picture instead of drawing the chart again every frame. They twinkle for a few beats and rest: anything
+ * that moves without end keeps the browser drawing frames for as long as the chart is in view.
+ */
+function LineTwinkles({ xs, ys, base, w, height, id }: { xs: readonly number[]; ys: readonly (number | null)[]; base: number; w: number; height: number; id: string }) {
+  const key = JSON.stringify([xs, ys, base]);
+  return useMemo(() => {
+    const f = lineCells("glow", xs, ys, base);
+    if (!f) return null;
+    const { cells, size, step, at } = f.part;
+    const lane = (c: Cell) => Math.floor(c.c / step);
+    const picked = cells.filter((c) => c.lit && noise(lane(c) + 41, c.a / step + 53, 0) < TWINKLE.share);
+    return Array.from({ length: TWINKLE.phases }, (_, i) => {
+      const steps = new Map<number, Cell[]>();
+      for (const c of picked) {
+        if (Math.floor(noise(lane(c) + 5, c.a / step + 11, 0) * TWINKLE.phases) !== i) continue;
+        const k = Math.round(c.k * 10) / 10;
+        steps.set(k, [...(steps.get(k) ?? []), c]);
+      }
+      const paths = [...steps].map(([k, cs]) => <path key={k} d={cellPath(cs, size, at, true)} style={{ fillOpacity: `calc(${PAINT.base} + ${+(0.8 * k).toFixed(2)})` }} />);
+      return (
+        <svg key={i} className="lnc-twinkle" width={w} height={height} viewBox={`0 0 ${w} ${height}`} style={{ animationDelay: `calc(var(--garage-duration-pulse,1.1s) * ${i / TWINKLE.phases})`, animationIterationCount: TWINKLE.beats }}>
+          <g filter={`url(#${id}b)`} style={{ opacity: PAINT.bloom }}>{paths}</g>
+          {paths}
+        </svg>
+      );
+    });
+  // key stands for xs, ys and base
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, w, height, id]);
+}
+
 /** The area under a line down to `base`, one shape per run of values, so a gap stays empty. */
 function areaPath(xs: readonly number[], ys: readonly (number | null)[], base: number) {
   const m = slopes(xs, ys);
@@ -1137,6 +1174,15 @@ export function LineChart({ x, series, focus, limit, partialLast = false, events
     };
   }, []);
 
+  // the twinkle plays again each time the chart comes back into view
+  const [away, setAway] = useState(false);
+  useEffect(() => {
+    if (!wrap.current || fx !== "glow") return;
+    const io = new IntersectionObserver(([e]) => setAway(!e.isIntersecting));
+    io.observe(wrap.current);
+    return () => io.disconnect();
+  }, [fx]);
+
   // while loading the chart waits; once seen, the entrance plays when the values arrive
   const loading = status === "loading";
   const ph = loading ? "wait" : phase;
@@ -1249,7 +1295,7 @@ export function LineChart({ x, series, focus, limit, partialLast = false, events
   const covered = (tx: number, text: string) => pill != null && Math.abs(tx - pill.x) < (measure(text) + pill.w) / 2 + 4;
   const cell = (v: number | null, i: number) =>
     v == null ? t.noValue : `${f(v)}${isPast(v, target.limit) ? `, ${t.pastCell(target.limit!)}` : ""}${partialLast && i === n - 1 ? `, ${t.soFar}` : ""}`;
-  const cls = ["lnc", fx === "glow" ? "lnc-glow" : "", ph === "wait" && !still ? "lnc-wait" : "", ph === "play" && !still ? "lnc-play" : "", loading ? "lnc-loading" : "", className ?? ""].filter(Boolean).join(" ");
+  const cls = ["lnc", fx === "glow" ? "lnc-glow" : "", ph === "wait" && !still ? "lnc-wait" : "", ph === "play" && !still ? "lnc-play" : "", loading ? "lnc-loading" : "", fx === "glow" && away ? "lnc-away" : "", className ?? ""].filter(Boolean).join(" ");
 
   return (
     <div ref={wrap} className={cls} style={{ height }} role="group" aria-label={label} aria-busy={loading || undefined} tabIndex={0} onKeyDown={(e) => { mouse.current = null; onKey(e); }}
@@ -1257,6 +1303,10 @@ export function LineChart({ x, series, focus, limit, partialLast = false, events
       onPointerDown={follow}
       onPointerLeave={follow} onBlur={() => setActive(null)}>
       <style href="lnc-line-chart" precedence="default">{LINE_CHART_CSS}</style>
+      {/* in glow a named line twinkles once it is drawn; ahead of the chart's SVG, so each copy lands exactly on it */}
+      {lay && fx === "glow" && !still && ph === "done" && m.series[focusIdx]?.name === focus && (
+        <div className="lnc-fx" aria-hidden="true"><LineTwinkles xs={xsPx} ys={ysFocus} base={lay.B} w={w} height={height} id={uid} /></div>
+      )}
       {lay && (
         <svg
           viewBox={`0 0 ${w} ${height}`}
@@ -1435,7 +1485,7 @@ export const LINE_CHART_CSS = `
   --lnc-limit:var(--garage-text,#374151);--lnc-crosshair:#9ca3af;--lnc-leader:#c4c8cf;--lnc-event:#c4c8cf;--lnc-surface:var(--garage-surface,#ffffff);
   --lnc-text:var(--garage-text,#374151);--lnc-text-muted:var(--garage-text-muted,#6b7280);--lnc-text-strong:var(--garage-text-strong,#111827);
   --lnc-tip-bg:var(--garage-tip-bg,#ffffff);--lnc-tip-text:var(--garage-tip-text,#111827);--lnc-tip-border:var(--garage-tip-border,rgba(17,24,39,.1));
-  --lnc-glow-low:var(--garage-glow-low,#4a45d8);--lnc-glow-mid:var(--garage-glow-mid,#5b5ef0);--lnc-glow-high:var(--garage-glow-high,#0e9fbf);--lnc-glow-spark:var(--garage-glow-spark,#e11d74);--lnc-glow-violet:var(--garage-glow-violet,#7c3aed);--lnc-glow-hot:var(--garage-glow-hot,#1e1b4b);--lnc-glow-flare:var(--garage-glow-flare,#7f1d1d);--lnc-glow-base:.5;--lnc-glow-floor:.7;--lnc-glow-violet-floor:.7;--lnc-glow-track:.2;--lnc-bloom:.5;
+  --lnc-glow-low:var(--garage-glow-low,#4a45d8);--lnc-glow-mid:var(--garage-glow-mid,#5b5ef0);--lnc-glow-high:var(--garage-glow-high,#0e9fbf);--lnc-glow-spark:var(--garage-glow-spark,#e11d74);--lnc-glow-violet:var(--garage-glow-violet,#7c3aed);--lnc-glow-hot:var(--garage-glow-hot,#1e1b4b);--lnc-glow-flare:var(--garage-glow-flare,#7f1d1d);--lnc-twinkle:var(--lnc-glow-high);--lnc-glow-base:.5;--lnc-glow-floor:.7;--lnc-glow-violet-floor:.7;--lnc-glow-track:.2;--lnc-bloom:.5;
   --lnc-ramp-deep:var(--garage-ramp-deep,#4347c9);--lnc-ramp-low:var(--garage-ramp-low,#3f52e0);--lnc-ramp-high:var(--garage-ramp-high,#0369a1);--lnc-ramp-tip:var(--garage-ramp-tip,#67e8f9);--lnc-deep-bands:1;--lnc-band-lit:#ffffff;--lnc-band-dither:#172554;--lnc-band-glow:#0e9fbf;--lnc-band-line:#172554;--lnc-sheen-deep:#3730a3;--lnc-sheen-high:#22d3ee;--lnc-sheen-tip:#cffafe;
 }
 .lnc{
@@ -1470,7 +1520,10 @@ ${bandCss("lnc", "x", 24, "long")}
 svg.lnc-band{position:absolute;top:0;overflow:visible}
 @keyframes lnc-mv{from{transform:none}}
 @keyframes lnc-tail{from{opacity:1}to{opacity:0}}
-@media (prefers-reduced-motion:reduce){.lnc-band,.lnc-load-band::after,.lnc-load-run{display:none}.lnc-play .lnc-line,.lnc-play .lnc-late,.lnc-play .lnc-later,.lnc-play .lnc-mv,.lnc-play .lnc-tail{animation:none}}
+.lnc .lnc-twinkle{position:absolute;pointer-events:none;opacity:0;fill:var(--lnc-twinkle);animation:lnc-twinkle var(--garage-duration-pulse,1.1s) ease}
+.lnc-away .lnc-twinkle{animation:none}
+@keyframes lnc-twinkle{50%{opacity:1}}
+@media (prefers-reduced-motion:reduce){.lnc .lnc-twinkle,.lnc-band,.lnc-load-band::after,.lnc-load-run{display:none}.lnc-play .lnc-line,.lnc-play .lnc-late,.lnc-play .lnc-later,.lnc-play .lnc-mv,.lnc-play .lnc-tail{animation:none}}
 .lnc-tip{position:absolute;z-index:2;pointer-events:none;
   display:grid;gap:var(--garage-tip-gap,4px);width:max-content;min-width:var(--garage-tip-min-width,160px);max-width:var(--garage-tip-max-width,240px);padding:var(--garage-tip-padding,8px 12px);border:var(--garage-stroke-hair,1px) solid var(--lnc-tip-border);border-radius:var(--garage-radius-tip,12px);background:var(--lnc-tip-bg);color:var(--lnc-tip-text);
   font-size:12px;line-height:var(--garage-leading-tip,1.35);white-space:nowrap;box-shadow:var(--garage-shadow,0 8px 24px -8px rgba(0,0,0,.24))}
@@ -1488,14 +1541,14 @@ svg.lnc-band{position:absolute;top:0;overflow:visible}
   --lnc-limit:var(--garage-text-dark,#d1d5db);--lnc-crosshair:#6b7280;--lnc-leader:#4b5058;--lnc-event:#4b5058;--lnc-surface:var(--garage-surface-dark,#1a1b1e);
   --lnc-text:var(--garage-text-dark,#d1d5db);--lnc-text-muted:var(--garage-text-muted-dark,#9ca3af);--lnc-text-strong:var(--garage-text-strong-dark,#f9fafb);
   --lnc-tip-bg:var(--garage-tip-bg-dark,#232428);--lnc-tip-text:var(--garage-tip-text-dark,#f3f4f6);--lnc-tip-border:var(--garage-tip-border-dark,rgba(255,255,255,.08));
-  --lnc-glow-low:var(--garage-glow-low-dark,#3536a8);--lnc-glow-mid:var(--garage-glow-mid-dark,#6d86f6);--lnc-glow-high:var(--garage-glow-high-dark,#67d4f0);--lnc-glow-spark:var(--garage-glow-spark-dark,#f08bd0);--lnc-glow-violet:var(--garage-glow-violet-dark,#8b7cf6);--lnc-glow-hot:var(--garage-glow-hot-dark,#eaf6ff);--lnc-glow-flare:var(--garage-glow-flare-dark,#ffd0d0);--lnc-glow-base:.28;--lnc-glow-floor:.5;--lnc-glow-violet-floor:.62;--lnc-glow-track:.26;--lnc-bloom:.85;
+  --lnc-glow-low:var(--garage-glow-low-dark,#3536a8);--lnc-glow-mid:var(--garage-glow-mid-dark,#6d86f6);--lnc-glow-high:var(--garage-glow-high-dark,#67d4f0);--lnc-glow-spark:var(--garage-glow-spark-dark,#f08bd0);--lnc-glow-violet:var(--garage-glow-violet-dark,#8b7cf6);--lnc-glow-hot:var(--garage-glow-hot-dark,#eaf6ff);--lnc-glow-flare:var(--garage-glow-flare-dark,#ffd0d0);--lnc-twinkle:color-mix(in oklab,var(--lnc-glow-high),#fff 85%);--lnc-glow-base:.28;--lnc-glow-floor:.5;--lnc-glow-violet-floor:.62;--lnc-glow-track:.26;--lnc-bloom:.85;
   --lnc-ramp-deep:var(--garage-ramp-deep-dark,#3d46c2);--lnc-ramp-low:var(--garage-ramp-low-dark,#4a5fe6);--lnc-ramp-high:var(--garage-ramp-high-dark,#7fe0fa);--lnc-ramp-tip:var(--garage-ramp-tip-dark,#d6f7ff);--lnc-deep-bands:1.3;--lnc-band-lit:#e6fbff;--lnc-band-dither:#e6fbff;--lnc-band-glow:#d6f7ff;--lnc-band-line:#ffffff;--lnc-sheen-deep:#2b318f;--lnc-sheen-high:#7fe0fa;--lnc-sheen-tip:#e6fbff;
 }
 /* glow is light on dark: on a light page it takes the dark values and paints its own dark panel */
 .lnc.lnc-glow:not(.dark *,.lnc-dark *,.lnc-dark){padding:var(--garage-panel-padding,16px);border-radius:var(--garage-radius,8px);background:var(--lnc-surface)}
 @media (forced-colors:active){
 .lnc{--garage-tip-note:1!important}
-.lnc,.lnc-theme{--lnc-grid:GrayText!important;--lnc-axis:CanvasText!important;--lnc-line:CanvasText!important;--lnc-focus:Highlight!important;--lnc-limit:CanvasText!important;--lnc-crosshair:CanvasText!important;--lnc-leader:CanvasText!important;--lnc-event:CanvasText!important;--lnc-surface:Canvas!important;--lnc-text:CanvasText!important;--lnc-text-muted:CanvasText!important;--lnc-text-strong:CanvasText!important;--lnc-tip-bg:Canvas!important;--lnc-tip-text:CanvasText!important;--lnc-tip-border:CanvasText!important;--lnc-glow-low:Highlight!important;--lnc-glow-mid:Highlight!important;--lnc-glow-high:Highlight!important;--lnc-glow-spark:Highlight!important;--lnc-glow-violet:Highlight!important;--lnc-glow-hot:Highlight!important;--lnc-glow-flare:LinkText!important;--lnc-ramp-deep:Highlight!important;--lnc-ramp-low:Highlight!important;--lnc-ramp-high:Highlight!important;--lnc-ramp-tip:Highlight!important;--lnc-band-lit:Highlight!important;--lnc-band-dither:Highlight!important;--lnc-band-glow:Highlight!important;--lnc-band-line:CanvasText!important;--lnc-sheen-deep:Highlight!important;--lnc-sheen-high:Highlight!important;--lnc-sheen-tip:Highlight!important}
+.lnc,.lnc-theme{--lnc-grid:GrayText!important;--lnc-axis:CanvasText!important;--lnc-line:CanvasText!important;--lnc-focus:Highlight!important;--lnc-limit:CanvasText!important;--lnc-crosshair:CanvasText!important;--lnc-leader:CanvasText!important;--lnc-event:CanvasText!important;--lnc-surface:Canvas!important;--lnc-text:CanvasText!important;--lnc-text-muted:CanvasText!important;--lnc-text-strong:CanvasText!important;--lnc-tip-bg:Canvas!important;--lnc-tip-text:CanvasText!important;--lnc-tip-border:CanvasText!important;--lnc-glow-low:Highlight!important;--lnc-glow-mid:Highlight!important;--lnc-glow-high:Highlight!important;--lnc-glow-spark:Highlight!important;--lnc-glow-violet:Highlight!important;--lnc-glow-hot:Highlight!important;--lnc-glow-flare:LinkText!important;--lnc-twinkle:Highlight!important;--lnc-ramp-deep:Highlight!important;--lnc-ramp-low:Highlight!important;--lnc-ramp-high:Highlight!important;--lnc-ramp-tip:Highlight!important;--lnc-band-lit:Highlight!important;--lnc-band-dither:Highlight!important;--lnc-band-glow:Highlight!important;--lnc-band-line:CanvasText!important;--lnc-sheen-deep:Highlight!important;--lnc-sheen-high:Highlight!important;--lnc-sheen-tip:Highlight!important}
 .lnc{forced-color-adjust:none}
 .lnc .lnc-fx,.lnc .lnc-band{display:none}
 .lnc .lnc-pill rect{stroke:CanvasText}

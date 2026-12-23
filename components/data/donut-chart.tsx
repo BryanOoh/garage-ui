@@ -237,6 +237,13 @@ export function askedCells(cx: number, cy: number, R: number, r: number, a0: num
   return [...groups].sort((p, q) => p[0] - q[0]).map(([g, d]) => ({ g, d }));
 }
 
+/** The 2px cap across a slice's end, inside its gap: dither draws it bright while the slice is pointed at. None on a slice too thin for it. */
+export function endCap(cx: number, cy: number, R: number, r: number, a0: number, a1: number): string {
+  if ((a1 - a0) * r <= GAP + 2) return "";
+  const P = (rad: number, px: number) => pt(cx, cy, rad, a1 - (GAP / 2 + px) / rad).join(" ");
+  return `M${P(r, 0)}L${P(R, 0)}L${P(R, 2)}L${P(r, 2)}Z`;
+}
+
 /** Dither for a gray slice: one 4x4 Bayer block of squares at the gray density, repeated. */
 const GRAY_CELLS = (() => {
   let d = "";
@@ -551,7 +558,7 @@ export function DonutChart({ data = NONE, highlight, max = 5, format, labels, si
                 marked.includes(ps[i].label) ? (
                   <pattern key={i} id={`${mask}r${i}`} patternUnits="userSpaceOnUse" width={lay.width} height={lay.height}>
                     {dither
-                      ? askedCells(lay.cx, lay.cy, lay.R + GROW, lay.r, a.a0, a.a1).map((c) => <path key={c.g} d={c.d} style={{ fill: ditherAt(c.g) }} />)
+                      ? askedCells(lay.cx, lay.cy, lay.R + GROW, lay.r, a.a0, a.a1, i === active).map((c) => <path key={c.g} d={c.d} style={{ fill: ditherAt(c.g) }} />)
                       : solidWedges(lay.cx, lay.cy, lay.R, lay.r, a.a0, a.a1).map((w, k) => <path key={k} d={w.d} style={{ fill: w.fill }} />)}
                   </pattern>
                 ) : null,
@@ -560,6 +567,8 @@ export function DonutChart({ data = NONE, highlight, max = 5, format, labels, si
                 <>
                   <pattern id={`${mask}t`} patternUnits="userSpaceOnUse" width={4 * LOOK.step} height={4 * LOOK.step}><path d={GRAY_CELLS} fill="#fff" /></pattern>
                   <mask id={`${mask}g`} maskUnits="userSpaceOnUse" x={0} y={0} width={lay.width} height={lay.height}><rect width={lay.width} height={lay.height} fill={`url(#${mask}t)`} /></mask>
+                  <pattern id={`${mask}u`} patternUnits="userSpaceOnUse" width={LOOK.step} height={LOOK.step}><path d={`M0 0h${LOOK.size}v${LOOK.size}h-${LOOK.size}z`} fill="#fff" /></pattern>
+                  <mask id={`${mask}w`} maskUnits="userSpaceOnUse" x={0} y={0} width={lay.width} height={lay.height}><rect width={lay.width} height={lay.height} fill={`url(#${mask}u)`} /></mask>
                 </>
               ) : (
                 (["mid", "quiet"] as const).map((g) => (
@@ -573,11 +582,12 @@ export function DonutChart({ data = NONE, highlight, max = 5, format, labels, si
                 const d = i === active ? a.dOn : a.d;
                 const on = i === active ? " dnc-on" : "";
                 return [
-                  <path key={i} className={`dnc-arc${lit ? " dnc-lit" : ""}${on}`} d={d} fillRule="evenodd" style={{ fill: paint(i) }} mask={dither && !lit ? `url(#${mask}g)` : undefined} {...pick(i)} />,
+                  <path key={i} className={`dnc-arc${lit ? " dnc-lit" : ""}${on}`} d={d} fillRule="evenodd" style={{ fill: paint(i) }} mask={dither && !lit ? `url(#${mask}${on ? "w" : "g"})` : undefined} {...pick(i)} />,
                   // solid's grain, laid over the slice in its own shape
                   dither ? null : <path key={`g${i}`} className={`dnc-arc dnc-grain${on}`} d={d} fillRule="evenodd" fill={`url(#${mask}${lit ? "mid" : "quiet"})`} />,
                 ];
               })}
+              {dither && cur && <path className="dnc-cap" d={endCap(lay.cx, lay.cy, lay.R + GROW, lay.r, lay.arcs[active!].a0, lay.arcs[active!].a1)} />}
             </g>
             {lay.labels.map((b) => (
               <g key={b.i} className={`dnc-label${marked.includes(ps[b.i].label) ? " dnc-hl" : ""}${b.i === active ? " dnc-on" : ""}`} {...pick(b.i)}>
@@ -655,7 +665,7 @@ export function DonutChart({ data = NONE, highlight, max = 5, format, labels, si
 // variables; dnc-dark, or a shadcn-style .dark ancestor, switches the preset.
 export const DONUT_CHART_CSS = `
 :where(.dnc,.dnc-theme){
-  --dnc-1:#abb1ba;--dnc-2:#969ca6;--dnc-3:#818893;--dnc-4:#6d747f;--dnc-5:#5a616c;--dnc-highlight:var(--garage-accent,#2563eb);--dnc-lead:#9ca3af;--dnc-ramp-deep:var(--garage-ramp-deep,#4347c9);--dnc-ramp-low:var(--garage-ramp-low,#3f52e0);--dnc-ramp-high:var(--garage-ramp-high,#0369a1);--dnc-ramp-tip:var(--garage-ramp-tip,#67e8f9);--dnc-sheen-deep:#3730a3;--dnc-sheen-high:#22d3ee;--dnc-sheen-tip:#cffafe;--dnc-deep-bands:1;--dnc-band-lit:#ffffff;--dnc-band-dither:#172554;
+  --dnc-1:#abb1ba;--dnc-2:#969ca6;--dnc-3:#818893;--dnc-4:#6d747f;--dnc-5:#5a616c;--dnc-highlight:var(--garage-accent,#2563eb);--dnc-lead:#9ca3af;--dnc-ramp-deep:var(--garage-ramp-deep,#4347c9);--dnc-ramp-low:var(--garage-ramp-low,#3f52e0);--dnc-ramp-high:var(--garage-ramp-high,#0369a1);--dnc-ramp-tip:var(--garage-ramp-tip,#67e8f9);--dnc-sheen-deep:#3730a3;--dnc-sheen-high:#22d3ee;--dnc-sheen-tip:#cffafe;--dnc-deep-bands:1;--dnc-band-lit:#ffffff;--dnc-band-dither:#172554;--dnc-cap-hot:#172554;
   --dnc-text:var(--garage-text,#374151);--dnc-text-muted:var(--garage-text-muted,#6b7280);--dnc-text-strong:var(--garage-text-strong,#111827);--dnc-tip-bg:var(--garage-tip-bg,#ffffff);--dnc-tip-text:var(--garage-tip-text,#111827);--dnc-tip-border:var(--garage-tip-border,rgba(17,24,39,.1));
 }
 .dnc{position:relative;font-size:12px;font-weight:var(--garage-weight,400);line-height:16px;color:var(--dnc-text);outline:var(--garage-ring,2px) solid transparent;outline-offset:var(--garage-ring-offset,2px);-webkit-tap-highlight-color:transparent}
@@ -668,6 +678,7 @@ export const DONUT_CHART_CSS = `
 .dnc-arc,.dnc-label,.dnc-list li{transition:opacity var(--garage-duration-state,.15s) ease}
 .dnc-arc{transition:opacity var(--garage-duration-state,.15s) ease,fill var(--garage-duration-state,.15s) ease,d var(--garage-duration-state,.15s) var(--garage-ease-settle,cubic-bezier(.22,1,.36,1))}
 .dnc-grain{mix-blend-mode:overlay;pointer-events:none}
+.dnc-cap{fill:var(--dnc-cap-hot);pointer-events:none}
 .dnc-some .dnc-arc:not(.dnc-on),.dnc-some .dnc-label:not(.dnc-on),.dnc-some .dnc-list li:not(.dnc-on){opacity:var(--garage-dim,.35)}
 .dnc-list{display:grid;gap:var(--garage-list-gap,8px);margin:var(--garage-legend-space,16px) 0 0;padding:0;list-style:none}
 .dnc-list li{display:flex;align-items:baseline;gap:var(--garage-swatch-gap,8px)}
@@ -710,12 +721,12 @@ export const DONUT_CHART_CSS = `
 .dnc-tip small{font-size:12px;opacity:var(--garage-tip-note,.6);white-space:normal}
 .dnc-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 :where(.dnc-dark .dnc,.dnc.dnc-dark,.dnc-dark .dnc-theme,.dnc-theme.dnc-dark,.dark .dnc,.dark .dnc-theme){
-  --dnc-1:#4c525d;--dnc-2:#5d646f;--dnc-3:#6f7681;--dnc-4:#828994;--dnc-5:#979da7;--dnc-highlight:var(--garage-accent-dark,#4f8ff7);--dnc-lead:#6b7280;--dnc-ramp-deep:var(--garage-ramp-deep-dark,#3d46c2);--dnc-ramp-low:var(--garage-ramp-low-dark,#4a5fe6);--dnc-ramp-high:var(--garage-ramp-high-dark,#7fe0fa);--dnc-ramp-tip:var(--garage-ramp-tip-dark,#d6f7ff);--dnc-sheen-deep:#2b318f;--dnc-sheen-high:#7fe0fa;--dnc-sheen-tip:#e6fbff;--dnc-deep-bands:1.3;--dnc-band-lit:#e6fbff;--dnc-band-dither:#e6fbff;
+  --dnc-1:#4c525d;--dnc-2:#5d646f;--dnc-3:#6f7681;--dnc-4:#828994;--dnc-5:#979da7;--dnc-highlight:var(--garage-accent-dark,#4f8ff7);--dnc-lead:#6b7280;--dnc-ramp-deep:var(--garage-ramp-deep-dark,#3d46c2);--dnc-ramp-low:var(--garage-ramp-low-dark,#4a5fe6);--dnc-ramp-high:var(--garage-ramp-high-dark,#7fe0fa);--dnc-ramp-tip:var(--garage-ramp-tip-dark,#d6f7ff);--dnc-sheen-deep:#2b318f;--dnc-sheen-high:#7fe0fa;--dnc-sheen-tip:#e6fbff;--dnc-deep-bands:1.3;--dnc-band-lit:#e6fbff;--dnc-band-dither:#e6fbff;--dnc-cap-hot:#ffffff;
   --dnc-text:var(--garage-text-dark,#d1d5db);--dnc-text-muted:var(--garage-text-muted-dark,#9ca3af);--dnc-text-strong:var(--garage-text-strong-dark,#f9fafb);--dnc-tip-bg:var(--garage-tip-bg-dark,#232428);--dnc-tip-text:var(--garage-tip-text-dark,#f3f4f6);--dnc-tip-border:var(--garage-tip-border-dark,rgba(255,255,255,.08));
 }
 @media (forced-colors:active){
 .dnc{--garage-dim:1!important;--garage-tip-note:1!important}
-.dnc,.dnc-theme{--dnc-1:CanvasText!important;--dnc-2:CanvasText!important;--dnc-3:CanvasText!important;--dnc-4:CanvasText!important;--dnc-5:CanvasText!important;--dnc-highlight:Highlight!important;--dnc-lead:CanvasText!important;--dnc-ramp-deep:Highlight!important;--dnc-ramp-low:Highlight!important;--dnc-ramp-high:Highlight!important;--dnc-ramp-tip:Highlight!important;--dnc-sheen-deep:Highlight!important;--dnc-sheen-high:Highlight!important;--dnc-sheen-tip:Highlight!important;--dnc-band-lit:Highlight!important;--dnc-band-dither:Highlight!important;--dnc-text:CanvasText!important;--dnc-text-muted:CanvasText!important;--dnc-text-strong:CanvasText!important;--dnc-tip-bg:Canvas!important;--dnc-tip-text:CanvasText!important;--dnc-tip-border:CanvasText!important}
+.dnc,.dnc-theme{--dnc-1:CanvasText!important;--dnc-2:CanvasText!important;--dnc-3:CanvasText!important;--dnc-4:CanvasText!important;--dnc-5:CanvasText!important;--dnc-highlight:Highlight!important;--dnc-lead:CanvasText!important;--dnc-ramp-deep:Highlight!important;--dnc-ramp-low:Highlight!important;--dnc-ramp-high:Highlight!important;--dnc-ramp-tip:Highlight!important;--dnc-sheen-deep:Highlight!important;--dnc-sheen-high:Highlight!important;--dnc-sheen-tip:Highlight!important;--dnc-band-lit:Highlight!important;--dnc-band-dither:Highlight!important;--dnc-cap-hot:CanvasText!important;--dnc-text:CanvasText!important;--dnc-text-muted:CanvasText!important;--dnc-text-strong:CanvasText!important;--dnc-tip-bg:Canvas!important;--dnc-tip-text:CanvasText!important;--dnc-tip-border:CanvasText!important}
 .dnc{forced-color-adjust:none}
 .dnc .dnc-arc{mask:none!important}
 /* the slice asked about drops its pattern, ramp, bands of light and squares with it, for the plain accent */

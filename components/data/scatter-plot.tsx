@@ -593,7 +593,7 @@ function mixModel(a: Model, b: Model, t: number): Model {
 
 /** New data glides from what is on screen. */
 function useGlide(target: Model, still: boolean, el: { current: Element | null }): Model {
-  const [shown, setShown] = useState(target);
+  const [shown, setShown] = useState({ to: target, m: target });
   const from = useRef(target);
   useEffect(() => {
     if (still) {
@@ -611,13 +611,17 @@ function useGlide(target: Model, still: boolean, el: { current: Element | null }
       const k = Math.min(1, Math.max(0, (now - t0) / ms));
       const m = k === 1 ? target : mixModel(start, target, ease(k));
       from.current = m;
-      setShown(m);
+      setShown({ to: target, m });
       if (k < 1) raf = requestAnimationFrame(step);
     };
     raf = requestAnimationFrame(step);
     return () => cancelAnimationFrame(raf);
   }, [target, still, el]);
-  return still ? target : shown;
+  if (still) {
+    if (shown.to !== target) setShown({ to: target, m: target });
+    return target;
+  }
+  return shown.to === target ? shown.m : mixModel(shown.m, target, 0);
 }
 
 export function ScatterPlot({ data, xName = "x", yName = "y", highlight, sizeName = "Size", groups: groupOrder, lasso = false, limit, trend = false, format, labels, height = 280, className, replayKey = 0 }: ScatterPlotProps) {

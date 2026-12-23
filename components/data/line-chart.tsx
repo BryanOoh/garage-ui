@@ -1090,9 +1090,14 @@ function mixModel(a: Model, b: Model, t: number): Model {
   };
 }
 
-/** New data glides from what is on screen. */
+/** New data glides from what is on screen. Its first frame is already the glide's start, so the limit and the x labels change together. */
 function useGlide(target: Model, still: boolean, el: { current: Element | null }): Model {
   const [shown, setShown] = useState(target);
+  const [shownFor, setShownFor] = useState(target);
+  if (shownFor !== target) {
+    setShownFor(target);
+    if (!still) setShown(mixModel(shown, target, 0));
+  }
   const from = useRef(target);
   useEffect(() => {
     if (still) {

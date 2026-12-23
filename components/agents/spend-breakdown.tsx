@@ -135,7 +135,7 @@ function cellPath(cells: readonly Cell[], size: number, at: (cell: Cell) => read
  * per colour step, brightness step and spark. `at` places a cell's top-left corner in the SVG.
  * In glow the lit cells bloom: `id` names their group, `blur` the chart's blur filter.
  */
-export function Cells({ look, role, cells, size, at, paint, id, blur }: {
+export function Cells({ look, role, cells, size, at, paint, id, blur, twinkle }: {
   look: "dither" | "glow";
   role: "lit" | "rest" | "over";
   cells: readonly Cell[];
@@ -144,11 +144,15 @@ export function Cells({ look, role, cells, size, at, paint, id, blur }: {
   paint: CellPaint;
   id?: string;
   blur?: string;
+  /** Glow: the hot cells are drawn in the ordinary colour of their place, each with a copy over it that twinkles at its own phase. */
+  twinkle?: boolean;
 }) {
   const glow = look === "glow";
   type G = { k: number; n: number; g: number; spark: number; lit: boolean; cells: Cell[] };
   const groups = new Map<string, G>();
-  for (const cell of cells) {
+  const hot = glow && twinkle && id ? cells.filter((c) => c.lit && c.spark === 2) : [];
+  for (const c of cells) {
+    const cell = hot.includes(c) ? { ...c, spark: 0 } : c;
     // gray steps its opacity finely; a lit cell's colour moves in tenths along the ramp; dither's blue moves in sixteenths, red in eighths
     const k = !glow ? 1 : cell.lit ? Math.round(cell.k * 10) / 10 : Math.round(cell.k * 20) / 20;
     const n = Math.round(cell.n * 10) / 10;
@@ -193,7 +197,13 @@ export function Cells({ look, role, cells, size, at, paint, id, blur }: {
     <>
       {draw(all.filter((g) => !g.lit))}
       {blur && <use href={`#${id}`} filter={`url(#${blur})`} style={{ opacity: paint.bloom }} />}
-      <g id={id}>{draw(all.filter((g) => g.lit))}</g>
+      <g id={id}>
+        {draw(all.filter((g) => g.lit))}
+        {hot.map((c, i) => (
+          <path key={i} className="spd-twinkle" d={cellPath([c], size, at, true)}
+            style={{ fill: paint.hot, fillOpacity: opacity({ k: Math.round(c.k * 10) / 10, n: Math.round(c.n * 10) / 10, g: 0, spark: 2, lit: true, cells: [] }), animationDelay: `calc(var(--garage-duration-pulse, 1.1s) * ${-noise(c.a, c.c, 4).toFixed(2)})` }} />
+        ))}
+      </g>
     </>
   );
 }
@@ -254,7 +264,7 @@ const capOf = (j: number, glow: boolean) => (!glow ? `var(--spd-${rampOf(j).mid}
  * part gets its own grid from its own edge, so the 2px gap between parts stays even. A part
  * too thin for a cell is drawn whole, and a solid 2px cap marks the total. In px along the track.
  */
-function StackCells({ look, segs, w, seed, id, colour, named, on }: {
+function StackCells({ look, segs, w, seed, id, colour, named, on, twinkle }: {
   look: "dither" | "glow";
   segs: readonly { j: number; k: number; x: number; len: number }[];
   w: number;
@@ -265,6 +275,8 @@ function StackCells({ look, segs, w, seed, id, colour, named, on }: {
   named: (j: number) => boolean;
   /** Pointed at: the band of light runs over every part once. */
   on: boolean;
+  /** The answer's row: its hot cells twinkle in glow. */
+  twinkle: boolean;
 }) {
   const h = 16;
   const glow = look === "glow";
@@ -327,7 +339,7 @@ function StackCells({ look, segs, w, seed, id, colour, named, on }: {
           <feGaussianBlur stdDeviation="1.5" />
         </filter>
       )}
-      {lit.map((p) => <Cells key={p.k} look={look} role="lit" cells={p.cells} size={p.size} at={(c) => [p.x + p.at(c.a), c.c]} paint={paintOf(p.j)} id={`${id}-${p.k}`} blur={`${id}b`} />)}
+      {lit.map((p) => <Cells key={p.k} look={look} role="lit" cells={p.cells} size={p.size} at={(c) => [p.x + p.at(c.a), c.c]} paint={paintOf(p.j)} id={`${id}-${p.k}`} blur={`${id}b`} twinkle={twinkle && p.j !== OVER} />)}
       {groups.map((g) => (
         <path key={`${g.i} ${g.k}`} d={g.d} shapeRendering={glow ? undefined : "crispEdges"} style={{ fill: colour(g.j), fillOpacity: glow ? +(0.38 + 0.62 * g.k).toFixed(3) : undefined }} />
       ))}
@@ -744,6 +756,15 @@ export function SpendBreakdown({ steps = NONE, budget, models, defaultView = "st
     return () => io.disconnect();
   }, []);
 
+  const [away, setAway] = useState(false);
+  useEffect(() => {
+    const el = wrap.current;
+    if (!el || fx !== "glow") return;
+    const io = new IntersectionObserver(([e]) => setAway(!e.isIntersecting));
+    io.observe(el);
+    return () => io.disconnect();
+  }, [fx]);
+
   const firstReplay = useRef(replayKey);
   useEffect(() => {
     if (replayKey === firstReplay.current) return;
@@ -810,7 +831,7 @@ export function SpendBreakdown({ steps = NONE, budget, models, defaultView = "st
     return n > 0 ? t.tokens(count(n), r.tokens.length > 1 ? r.tokens.map((x) => `${x.name} ${count(x.n)}`).join(", ") : "") : "";
   };
   const valueOf = (r: SpendRow, i: number) => (isLast(i) && b != null ? t.of(fmt(r.total), fmt(b)) : fmt(r.total));
-  const cls = ["spd", `spd-${visual}`, phase === "wait" ? "spd-wait" : "spd-play", running ? "spd-running" : "", className ?? ""].filter(Boolean).join(" ");
+  const cls = ["spd", `spd-${visual}`, phase === "wait" ? "spd-wait" : "spd-play", running ? "spd-running" : "", fx === "glow" && away ? "spd-away" : "", className ?? ""].filter(Boolean).join(" ");
 
   return (
     <div
@@ -907,7 +928,7 @@ export function SpendBreakdown({ steps = NONE, budget, models, defaultView = "st
                     <i className="spd-band" style={{ maskImage: `var(--spd-band-mask),linear-gradient(var(--spd-dir),${segs.slice(0, -1).map((s) => { const e = +at(s.b).toFixed(3); return `#000 0 calc(${e}% - ${s.trail}px),transparent 0 calc(${e}% + ${segs[segs.indexOf(s) + 1].lead}px),`; }).join("")}#000 0)`, maskComposite: "intersect" }} />
                   )}
                   {fx && runPx > 0 && (
-                    <StackCells look={fx} w={Math.round(runPx)} seed={seedOf(r.label)} id={`${uid}-${i}`} colour={colour} named={named} on={i === active}
+                    <StackCells look={fx} w={Math.round(runPx)} seed={seedOf(r.label)} id={`${uid}-${i}`} colour={colour} named={named} on={i === active} twinkle={isLast(i)}
                       segs={segs.map((s, k) => ({ j: s.j, k, x: (at(s.a) / 100) * runPx + s.lead, len: ((at(s.b) - at(s.a)) / 100) * runPx - s.lead - s.trail }))} />
                   )}
                 </span>
@@ -1046,6 +1067,9 @@ i.spd-band{position:absolute;inset:0;border-start-end-radius:var(--garage-radius
 .spd-play .spd-run{animation:spd-grow var(--garage-duration-grow,.7s) var(--garage-ease-settle,cubic-bezier(.22,1,.36,1)) both}
 .spd-play.spd-running .spd-rows-step .spd-row:nth-last-child(2) .spd-run{animation:spd-grow var(--garage-duration-grow,.7s) var(--garage-ease-settle,cubic-bezier(.22,1,.36,1)) both,spd-pulse var(--garage-duration-pulse,1.1s) ease-in-out infinite alternate}
 @keyframes spd-pulse{from{opacity:var(--garage-pulse,.35)}to{opacity:1}}
+.spd-twinkle{animation:spd-twinkle var(--garage-duration-pulse,1.1s) ease-in-out infinite}
+.spd-away .spd-twinkle{animation-play-state:paused}
+@keyframes spd-twinkle{0%,100%{fill-opacity:.1}50%{fill-opacity:1}}
 @keyframes spd-grow{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0 0 0 0)}}
 .spd-wait:dir(rtl) .spd-run{clip-path:inset(0 0 0 100%)}
 .spd-play:dir(rtl) .spd-run{animation-name:spd-grow-rtl}
@@ -1054,6 +1078,7 @@ i.spd-band{position:absolute;inset:0;border-start-end-radius:var(--garage-radius
   .spd-wait .spd-run,.spd-wait:dir(rtl) .spd-run{clip-path:none}
   .spd-play .spd-run,.spd-play:dir(rtl) .spd-run,.spd-play.spd-running .spd-rows-step .spd-row:nth-last-child(2) .spd-run{animation:none}
   .spd-bar,.spd-run,.spd-seg,.spd-switch button{transition:none}
+  .spd-twinkle{animation:none}
   .spd-band{display:none}
 }
 .spd-tip{position:absolute;z-index:2;bottom:calc(100% + var(--garage-tip-offset,12px));pointer-events:none;transform:translateX(calc(var(--spd-x) * -50%));

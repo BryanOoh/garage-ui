@@ -178,6 +178,8 @@ const LOOK = { size: 2, step: 3, from: 0.5, rise: 0.6, curve: 1.3 };
  * `hotBlur` px of its own. The step pointed at brightens by `liftLit` and saturates by `liftSat`.
  */
 const GLOW = { size: 4, step: 5, corner: 0.8, lit: 0.45, rise: 0.5, thin: 3, blur: 3, hotBlur: 2, liftLit: 1.12, liftSat: 1.1 };
+/** In glow, the share of the named step's lit cells that twinkle, how many groups they start in, one after another across a beat, and how many beats each twinkles for: the line chart's numbers. */
+const TWINKLE = { share: 1 / 10, phases: 8, beats: 3 };
 /** The band of light's angle (it leans 24 degrees, as on the Sankey) and its half width along its travel. */
 const LIGHT = { angle: 114, half: 48 };
 
@@ -236,11 +238,12 @@ export function askedStrips(x0: number, x1: number): { x: number; w: number; n: 
  * hot (1 in 300 at the start, rising to 1 in 20 at the end), pink (about 1 in 40 in the first two
  * thirds) or violet (about 1 in 16 near the start, thinning out by four fifths of the way). The rest
  * take the glow ramp. Sparks are rarer than on the Sankey: here they cover the whole wide start,
- * not one flow. `all` lights every cell.
+ * not one flow. `all` lights every cell. `twinkle` holds one lit cell in ten, whatever its colour,
+ * picked by its place and split into the groups that start one after another.
  */
-export function glowCells(x0: number, x1: number, y0: number, y1: number, all = false, span: readonly [number, number] = [x0, x1]): { lit: string; spark: string; violet: string; hot: string } {
+export function glowCells(x0: number, x1: number, y0: number, y1: number, all = false, span: readonly [number, number] = [x0, x1]): { lit: string; spark: string; violet: string; hot: string; twinkle: string[] } {
   const { size, step, corner, lit, rise } = GLOW;
-  const out = { lit: "", spark: "", violet: "", hot: "" };
+  const out = { lit: "", spark: "", violet: "", hot: "", twinkle: Array.from({ length: TWINKLE.phases }, () => "") };
   const e = size - 2 * corner;
   for (let i = Math.floor(x0 / step); i * step < x1; i++) {
     const k = Math.max(0, Math.min(1, (i * step + size / 2 - span[0]) / Math.max(1, span[1] - span[0])));
@@ -248,7 +251,9 @@ export function glowCells(x0: number, x1: number, y0: number, y1: number, all = 
       if (!all && noise(i, j) >= lit + rise * k) continue;
       const s = noise(i + 17, j + 29);
       const kind = s > 0.997 - 0.05 * k * k * k ? "hot" : k >= 0.8 ? "lit" : s > 0.975 && k < 0.65 ? "spark" : s > 0.975 - 0.06 * Math.min(1, Math.max(0, (0.8 - k) / 0.45)) ? "violet" : "lit";
-      out[kind] += `M${i * step + corner} ${j * step}h${e}a${corner} ${corner} 0 0 1 ${corner} ${corner}v${e}a${corner} ${corner} 0 0 1 -${corner} ${corner}h-${e}a${corner} ${corner} 0 0 1 -${corner} -${corner}v-${e}a${corner} ${corner} 0 0 1 ${corner} -${corner}z`;
+      const d = `M${i * step + corner} ${j * step}h${e}a${corner} ${corner} 0 0 1 ${corner} ${corner}v${e}a${corner} ${corner} 0 0 1 -${corner} ${corner}h-${e}a${corner} ${corner} 0 0 1 -${corner} -${corner}v-${e}a${corner} ${corner} 0 0 1 ${corner} -${corner}z`;
+      out[kind] += d;
+      if (noise(i + 41, j + 53) < TWINKLE.share) out.twinkle[Math.floor(noise(i + 5, j + 11) * TWINKLE.phases)] += d;
     }
   }
   return out;
@@ -428,6 +433,16 @@ export function Funnel({ data = NONE, highlight, whatIf: canMove = true, format,
       io.disconnect();
     };
   }, []);
+
+  // glow's twinkle plays again each time the chart comes back into view
+  const [away, setAway] = useState(false);
+  useEffect(() => {
+    const el = wrap.current;
+    if (!el || visual !== "glow") return;
+    const io = new IntersectionObserver(([e]) => setAway(!e.isIntersecting));
+    io.observe(el);
+    return () => io.disconnect();
+  }, [visual]);
 
   const firstReplay = useRef(replayKey);
   useEffect(() => {
@@ -613,15 +628,18 @@ export function Funnel({ data = NONE, highlight, whatIf: canMove = true, format,
 
   // the whole shape runs one ramp, from its start to its end; glow lights each step's own cells along it
   const span = [segs[0]?.x0 ?? 0, segs[n - 1]?.x1 ?? 0] as const;
+  const stepCells = (g: (typeof segs)[number]) => glowCells(g.x0, g.x1, T / 2 - Math.max(g.a, g.b) / 2, T / 2 + Math.max(g.a, g.b) / 2, g.b < GLOW.thin * GLOW.step, span);
   const cells = glow
     ? segs.reduce(
         (o, g) => {
-          const c = glowCells(g.x0, g.x1, T / 2 - Math.max(g.a, g.b) / 2, T / 2 + Math.max(g.a, g.b) / 2, g.b < GLOW.thin * GLOW.step, span);
+          const c = stepCells(g);
           return { lit: o.lit + c.lit, spark: o.spark + c.spark, violet: o.violet + c.violet, hot: o.hot + c.hot };
         },
         { lit: "", spark: "", violet: "", hot: "" },
       )
     : null;
+  // glow's twinkle is for a step the question names: not the biggest drop the chart picks itself, nor a step only pointed at
+  const named = glow && !loading && highlight != null ? segs[asked] : undefined;
   // the shared ramp (the Ramp Rule): solid all five steps, dither all five in sixteenths; glow its own blues
   const stops: (readonly [number, string])[] = glow
     ? ([[0, "glow-low"], [0.55, "glow-mid"], [1, "glow-high"]] as const).map(([at, c]) => [at, `var(--fnl-${c})`])
@@ -630,7 +648,7 @@ export function Funnel({ data = NONE, highlight, whatIf: canMove = true, format,
       : RAMP.map(([at, c]) => [at, `var(--fnl-${c})`]);
   // the band of light runs along the step pointed at
   const lit = cur != null ? segs[cur] : undefined;
-  const cls = ["fnl", `fnl-${visual}`, vertical ? "fnl-v" : "", phase === "wait" || loading ? "fnl-wait" : "fnl-play", loading ? "fnl-loading" : "", className ?? ""].filter(Boolean).join(" ");
+  const cls = ["fnl", `fnl-${visual}`, vertical ? "fnl-v" : "", phase === "wait" || loading ? "fnl-wait" : "fnl-play", loading ? "fnl-loading" : "", glow && away ? "fnl-away" : "", className ?? ""].filter(Boolean).join(" ");
 
   return (
     <div
@@ -705,6 +723,7 @@ export function Funnel({ data = NONE, highlight, whatIf: canMove = true, format,
                   ))}
                   <filter id={`${gid}bl`} x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation={GLOW.blur} /></filter>
                   <filter id={`${gid}hb`} x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation={GLOW.hotBlur} /></filter>
+                  {named && <clipPath id={`${gid}tw`}><path d={named.d} /></clipPath>}
                   <filter id={`${gid}lift`} colorInterpolationFilters="sRGB">
                     <feComponentTransfer><feFuncR type="linear" slope={GLOW.liftLit} /><feFuncG type="linear" slope={GLOW.liftLit} /><feFuncB type="linear" slope={GLOW.liftLit} /></feComponentTransfer>
                     <feColorMatrix type="saturate" values={`${GLOW.liftSat}`} />
@@ -759,6 +778,17 @@ export function Funnel({ data = NONE, highlight, whatIf: canMove = true, format,
             {hs && <path className="fnl-tick" d={`M${hs.x0} 0V${T / 2 + hs.a / 2 + 3}`} />}
            </g>
           </svg>
+        )}
+        {/* glow's twinkle: a pale copy with its bloom over one lit cell in ten of the named step, each group an SVG of its own that fades as one picture */}
+        {named && (
+          <div key={`tw${run}`} className="fnl-twinkles" style={{ width: F, height: T, transform: vertical ? "matrix(0,1,1,0,0,0)" : undefined }}>
+            {stepCells(named).twinkle.map((d, i) => d && (
+              <svg key={i} className="fnl-twinkle" width={F} height={T} viewBox={`0 0 ${F} ${T}`} style={{ animationDelay: `calc(var(--garage-duration-long,.9s) + var(--garage-duration-pulse,1.1s) * ${i / TWINKLE.phases})`, animationIterationCount: TWINKLE.beats }}>
+                <g filter={`url(#${gid}bl)`} style={{ opacity: "var(--fnl-bloom)" }}><path d={d} clipPath={`url(#${gid}tw)`} /></g>
+                <path d={d} clipPath={`url(#${gid}tw)`} />
+              </svg>
+            ))}
+          </div>
         )}
         {/* the band of light: once each time a step is pointed at, in the look's own material */}
         {lit && (() => {
@@ -835,7 +865,7 @@ export const FUNNEL_CSS = `
   --fnl-highlight:var(--garage-accent,#2563eb);--fnl-surface:var(--garage-surface,#ffffff);
   --fnl-ramp-deep:var(--garage-ramp-deep,#4347c9);--fnl-ramp-low:var(--garage-ramp-low,#3f52e0);--fnl-ramp-high:var(--garage-ramp-high,#0369a1);--fnl-ramp-tip:var(--garage-ramp-tip,#67e8f9);
   --fnl-sheen-deep:#3730a3;--fnl-sheen-high:#22d3ee;--fnl-sheen-tip:#cffafe;--fnl-deep-bands:1;
-  --fnl-glow-low:var(--garage-glow-low,#4a45d8);--fnl-glow-mid:var(--garage-glow-mid,#5b5ef0);--fnl-glow-high:var(--garage-glow-high,#0e9fbf);--fnl-glow-spark:var(--garage-glow-spark,#e11d74);--fnl-glow-violet:var(--garage-glow-violet,#7c3aed);--fnl-glow-hot:var(--garage-glow-hot,#1e1b4b);
+  --fnl-glow-low:var(--garage-glow-low,#4a45d8);--fnl-glow-mid:var(--garage-glow-mid,#5b5ef0);--fnl-glow-high:var(--garage-glow-high,#0e9fbf);--fnl-glow-spark:var(--garage-glow-spark,#e11d74);--fnl-glow-violet:var(--garage-glow-violet,#7c3aed);--fnl-glow-hot:var(--garage-glow-hot,#1e1b4b);--fnl-twinkle:var(--fnl-glow-high);
   --fnl-band-lit:#ffffff;--fnl-band-dither:#172554;--fnl-band-glow:#0e9fbf;--fnl-track:.2;--fnl-bloom:.5;--fnl-hot-bloom:0;
   --fnl-text:var(--garage-text,#374151);--fnl-text-muted:var(--garage-text-muted,#6b7280);--fnl-text-strong:var(--garage-text-strong,#111827);--fnl-tip-bg:var(--garage-tip-bg,#ffffff);--fnl-tip-text:var(--garage-tip-text,#111827);--fnl-tip-border:var(--garage-tip-border,rgba(17,24,39,.1));
 }
@@ -857,6 +887,11 @@ export const FUNNEL_CSS = `
 .fnl-seg{transition:opacity var(--garage-duration-state,.15s) ease}
 .fnl-some .fnl-seg:not(.fnl-on){opacity:var(--garage-dim,.35)}
 .fnl-glow .fnl-on{--fnl-bloom:1}
+.fnl-twinkles{position:absolute;top:0;left:0;transform-origin:0 0;pointer-events:none}
+.fnl:has(.fnl-some) .fnl-twinkles{visibility:hidden}
+.fnl-twinkle{position:absolute;top:0;left:0;opacity:0;fill:var(--fnl-twinkle)}
+.fnl-play:not(.fnl-away) .fnl-twinkle{animation:fnl-twinkle var(--garage-duration-pulse,1.1s) ease}
+@keyframes fnl-twinkle{50%{opacity:1}}
 @property --fnl-b{syntax:"<length>";inherits:false;initial-value:0px}
 .fnl-light{transform-origin:0 0;--fnl-light-fill:color-mix(in srgb,var(--fnl-band-lit) 62%,transparent);
   --fnl-light-mask:linear-gradient(var(--fnl-angle),transparent calc(var(--fnl-b) - var(--fnl-half)),rgb(0 0 0/30%) calc(var(--fnl-b) - var(--fnl-half) * .4),black var(--fnl-b),rgb(0 0 0/30%) calc(var(--fnl-b) + var(--fnl-half) * .4),transparent calc(var(--fnl-b) + var(--fnl-half)));
@@ -909,7 +944,7 @@ export const FUNNEL_CSS = `
   .fnl-play .fnl-plot>svg:not(.fnl-load),.fnl-v.fnl-play .fnl-plot>svg:not(.fnl-load),.fnl-play :is(.fnl-val,.fnl-share,.fnl-why,.fnl-handle,.fnl-side,.fnl-say){animation:none}
   .fnl-wait :is(.fnl-val,.fnl-share,.fnl-why,.fnl-handle,.fnl-side,.fnl-say){opacity:1}
   .fnl-load-run{display:none}
-  .fnl-light{display:none}
+  .fnl-light,.fnl-twinkles{display:none}
   .fnl-fill,.fnl-seg,.fnl-move{transition:none}
 }
 .fnl-tip{position:absolute;z-index:2;pointer-events:none;
@@ -925,7 +960,7 @@ export const FUNNEL_CSS = `
   --fnl-highlight:var(--garage-accent-dark,#4f8ff7);--fnl-surface:var(--garage-surface-dark,#1a1b1e);
   --fnl-ramp-deep:var(--garage-ramp-deep-dark,#3d46c2);--fnl-ramp-low:var(--garage-ramp-low-dark,#4a5fe6);--fnl-ramp-high:var(--garage-ramp-high-dark,#7fe0fa);--fnl-ramp-tip:var(--garage-ramp-tip-dark,#d6f7ff);
   --fnl-sheen-deep:#2b318f;--fnl-sheen-high:#7fe0fa;--fnl-sheen-tip:#e6fbff;--fnl-deep-bands:1.3;
-  --fnl-glow-low:var(--garage-glow-low-dark,#3536a8);--fnl-glow-mid:var(--garage-glow-mid-dark,#6d86f6);--fnl-glow-high:var(--garage-glow-high-dark,#67d4f0);--fnl-glow-spark:var(--garage-glow-spark-dark,#f08bd0);--fnl-glow-violet:var(--garage-glow-violet-dark,#8b7cf6);--fnl-glow-hot:var(--garage-glow-hot-dark,#eaf6ff);
+  --fnl-glow-low:var(--garage-glow-low-dark,#3536a8);--fnl-glow-mid:var(--garage-glow-mid-dark,#6d86f6);--fnl-glow-high:var(--garage-glow-high-dark,#67d4f0);--fnl-glow-spark:var(--garage-glow-spark-dark,#f08bd0);--fnl-glow-violet:var(--garage-glow-violet-dark,#8b7cf6);--fnl-glow-hot:var(--garage-glow-hot-dark,#eaf6ff);--fnl-twinkle:color-mix(in oklab,var(--fnl-glow-high),#fff 85%);
   --fnl-band-lit:#e6fbff;--fnl-band-dither:#e6fbff;--fnl-band-glow:#d6f7ff;--fnl-track:.26;--fnl-bloom:.85;--fnl-hot-bloom:1;
   --fnl-text:var(--garage-text-dark,#d1d5db);--fnl-text-muted:var(--garage-text-muted-dark,#9ca3af);--fnl-text-strong:var(--garage-text-strong-dark,#f9fafb);--fnl-tip-bg:var(--garage-tip-bg-dark,#232428);--fnl-tip-text:var(--garage-tip-text-dark,#f3f4f6);--fnl-tip-border:var(--garage-tip-border-dark,rgba(255,255,255,.08));
 }
@@ -933,10 +968,10 @@ export const FUNNEL_CSS = `
 .fnl.fnl-glow:not(.dark *,.fnl-dark *,.fnl-dark){padding:var(--garage-panel-padding,16px);border-radius:var(--garage-radius,8px);background:var(--fnl-surface)}
 @media (forced-colors:active){
 .fnl{--garage-dim:1!important;--garage-tip-note:1!important}
-.fnl,.fnl-theme{--fnl-highlight:Highlight!important;--fnl-surface:Canvas!important;--fnl-ramp-deep:Highlight!important;--fnl-ramp-low:Highlight!important;--fnl-ramp-high:Highlight!important;--fnl-ramp-tip:Highlight!important;--fnl-sheen-deep:Highlight!important;--fnl-sheen-high:Highlight!important;--fnl-sheen-tip:Highlight!important;--fnl-glow-low:Highlight!important;--fnl-glow-mid:Highlight!important;--fnl-glow-high:Highlight!important;--fnl-glow-spark:Highlight!important;--fnl-glow-violet:Highlight!important;--fnl-glow-hot:Highlight!important;--fnl-band-lit:Highlight!important;--fnl-band-dither:Highlight!important;--fnl-band-glow:Highlight!important;--fnl-text:CanvasText!important;--fnl-text-muted:CanvasText!important;--fnl-text-strong:CanvasText!important;--fnl-tip-bg:Canvas!important;--fnl-tip-text:CanvasText!important;--fnl-tip-border:CanvasText!important}
+.fnl,.fnl-theme{--fnl-highlight:Highlight!important;--fnl-surface:Canvas!important;--fnl-ramp-deep:Highlight!important;--fnl-ramp-low:Highlight!important;--fnl-ramp-high:Highlight!important;--fnl-ramp-tip:Highlight!important;--fnl-sheen-deep:Highlight!important;--fnl-sheen-high:Highlight!important;--fnl-sheen-tip:Highlight!important;--fnl-glow-low:Highlight!important;--fnl-glow-mid:Highlight!important;--fnl-glow-high:Highlight!important;--fnl-glow-spark:Highlight!important;--fnl-glow-violet:Highlight!important;--fnl-glow-hot:Highlight!important;--fnl-twinkle:Highlight!important;--fnl-band-lit:Highlight!important;--fnl-band-dither:Highlight!important;--fnl-band-glow:Highlight!important;--fnl-text:CanvasText!important;--fnl-text-muted:CanvasText!important;--fnl-text-strong:CanvasText!important;--fnl-tip-bg:Canvas!important;--fnl-tip-text:CanvasText!important;--fnl-tip-border:CanvasText!important}
 .fnl{forced-color-adjust:none}
 .fnl .fnl-fill{mask:none!important}
 .fnl-pill,.fnl-move:focus-visible{outline:var(--garage-stroke-hair,1px) solid CanvasText}
-.fnl-grain,.fnl-sheen,.fnl-light,.fnl-bloom,.fnl-spark{display:none}
+.fnl-grain,.fnl-sheen,.fnl-light,.fnl-bloom,.fnl-spark,.fnl-twinkles{display:none}
 }
 `;

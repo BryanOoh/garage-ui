@@ -705,6 +705,8 @@ const PAINT: CellPaint = {
   run: "var(--cch-run)", runHot: "var(--cch-run-hot)", glowRun: "var(--cch-glow-run)", glowHot: "var(--cch-glow-run-hot)", overRun: "var(--cch-over-run)", overHot: "var(--cch-over-run-hot)",
 };
 
+/** In glow, the share of a named column's lit cells that twinkle, how many groups they start in, one after another across a beat, and how many beats each twinkles for. */
+const TWINKLE = { share: 1 / 10, phases: 8, beats: 3 };
 /** Dither in the column chart: every dot is drawn, a step larger toward the value (`base` to `base + rise` along the curve, past a limit from `over`): 1px, 2px, then 2px wide and 3px tall, so a column of dots closes into a line and the 1px columns between them stay open. The step is picked by a 2x2 ordered pattern. */
 const DOTS = { base: 1.7, rise: 1.3, over: 2.2, overRise: 0.8, max: 3 };
 /** The wave on a change of state in dither: a round front from the press, scattered by `jitter` px on the Bayer threshold, lightening a `crest` px band behind it, to the chart's corner farthest from where it starts. */
@@ -782,7 +784,7 @@ type Ring = { to: Look; raw: Raw[]; o: readonly [number, number]; t0: number; ms
 type Waves = { base: Look; baseRaw: Raw[]; rings: Ring[]; pending: Look[]; now: number };
 
 /** One column's dither or glow fill, base to value, with the solid cap that shows where the value is, and its entrance. In px from the column's top left. */
-function ColumnCells({ look, lit, w, h, cut, seed, id, delay, on, hub, calm, ask }: { look: "dither" | "glow"; lit: boolean; w: number; h: number; cut: number | null; seed: number; id: string; delay: string; on: boolean; hub: { current: WaveHub }; calm: boolean; ask: string }) {
+function ColumnCells({ look, lit, w, h, cut, seed, id, delay, on, hub, calm, ask, twinkle }: { look: "dither" | "glow"; lit: boolean; w: number; h: number; cut: number | null; seed: number; id: string; delay: string; on: boolean; hub: { current: WaveHub }; calm: boolean; ask: string; twinkle: boolean }) {
   const lim = cut == null ? undefined : h - Math.max(0, cut);
   const svg = useRef<SVGSVGElement>(null);
   const [seen, setSeen] = useState<Look>({ lit, len: h, lim, ask });
@@ -896,6 +898,10 @@ function ColumnCells({ look, lit, w, h, cut, seed, id, delay, on, hub, calm, ask
   const cap = cut != null ? "var(--cch-over)" : glow && lit ? "var(--cch-glow-high)" : lit ? "var(--cch-highlight)" : "var(--cch-column)";
   const hot = cut != null ? "var(--cch-over-run-hot)" : glow ? "var(--cch-glow-run-hot)" : "var(--cch-run-hot)";
   const parts = dither ? columnDots(lit, h, lim, w) : partsOf(cells());
+  // in glow a named column twinkles once it is drawn: a pale copy with its bloom over a share of its lit cells, picked by noise
+  const main = parts[0];
+  const lane = (c: Cell) => Math.floor(c.c / main.step);
+  const picked = glow && twinkle ? main.cells.filter((c) => c.lit && noise(lane(c) + 41, c.a / main.step + 53, seed) < TWINKLE.share) : [];
   // pointed at, dither's dots close up a step and its cap goes bright
   const whole = on && dither ? columnDots(lit, h, lim, w, 1) : null;
   return (
@@ -911,6 +917,22 @@ function ColumnCells({ look, lit, w, h, cut, seed, id, delay, on, hub, calm, ask
         hot={h >= 2 && <rect x={0} y={0} width={w} height={2} style={{ fill: hot }} />}
         flash={cut != null && <rect x={-4} y={cut - 2} width={w + 8} height={2} style={{ fill: "var(--cch-over)" }} />} />
     </svg>
+    {/* each group is an SVG of its own, which the browser fades as one finished picture; they twinkle for a few beats and rest */}
+    {picked.length > 0 && Array.from({ length: TWINKLE.phases }, (_, i) => {
+      const steps = new Map<number, Cell[]>();
+      for (const c of picked) {
+        if (Math.floor(noise(lane(c) + 5, c.a / main.step + 11, seed) * TWINKLE.phases) !== i) continue;
+        const k = Math.round(c.k * 10) / 10;
+        steps.set(k, [...(steps.get(k) ?? []), c]);
+      }
+      const paths = [...steps].map(([k, cs]) => <path key={k} d={cellPath(cs, main.size, main.at, true)} style={{ fillOpacity: `calc(${PAINT.base} + ${+(0.8 * k).toFixed(2)})` }} />);
+      return (
+        <svg key={i} className="cch-fx cch-twinkle" width={w} height={h} style={{ animationDelay: `calc(var(--garage-duration-pulse,1.1s) * ${i / TWINKLE.phases})`, animationIterationCount: TWINKLE.beats }} aria-hidden="true">
+          <g filter={`url(#${id}b)`} style={{ opacity: PAINT.bloom }}>{paths}</g>
+          {paths}
+        </svg>
+      );
+    })}
     {on && lit && point.lit && !point.quiet && (
       <svg className="cch-fx cch-band" width={w} height={h} style={{ "--cch-band-thick": `${w}px` } as CSSProperties} aria-hidden="true">
         <LitCells look={look} parts={whole ?? parts} colour={glow ? "var(--cch-band-glow)" : "var(--cch-band-dither)"} over="var(--cch-band-over)" id={`${id}k`} bloom="var(--cch-bloom)" />
@@ -999,6 +1021,15 @@ export function ColumnChart({ data = NONE, highlight, limit, onLimitChange, onHi
       io.disconnect();
     };
   }, []);
+
+  // the twinkle plays again each time the chart comes back into view
+  const [away, setAway] = useState(false);
+  useEffect(() => {
+    if (!wrap.current || fx !== "glow") return;
+    const io = new IntersectionObserver(([e]) => setAway(!e.isIntersecting));
+    io.observe(wrap.current);
+    return () => io.disconnect();
+  }, [fx]);
 
   // while loading the chart waits; once seen, the entrance plays when the values arrive
   const loading = status === "loading";
@@ -1113,7 +1144,7 @@ export function ColumnChart({ data = NONE, highlight, limit, onLimitChange, onHi
     setActive(clamp(Math.floor((x - lay.L) / lay.slot), 0, n - 1));
   };
 
-  const cls = ["cch", fx === "glow" ? "cch-glow" : "", fx ? "cch-fx-on" : "", ph === "wait" ? "cch-wait" : ph === "play" ? "cch-play" : "", loading ? "cch-loading" : "", className ?? ""].filter(Boolean).join(" ");
+  const cls = ["cch", fx === "glow" ? "cch-glow" : "", fx ? "cch-fx-on" : "", ph === "wait" ? "cch-wait" : ph === "play" ? "cch-play" : "", loading ? "cch-loading" : "", fx === "glow" && away ? "cch-away" : "", className ?? ""].filter(Boolean).join(" ");
   const tipX = lay && cur != null ? lay.L + lay.slot * (cur + 0.5) : 0;
   // beside the column, on the side with more room; where neither side has room it slides inward, never out of the chart
   const room = lay ? lay.slot / 2 + offset : 0;
@@ -1188,7 +1219,7 @@ export function ColumnChart({ data = NONE, highlight, limit, onLimitChange, onHi
               {!fx && c.i === cur && pointAt.lit && (none || c.hl) && <i className="cch-band" style={{ "--cch-band-thick": `${c.w}px` } as CSSProperties} />}
               {fx && (
                 <ColumnCells look={fx} lit={none || c.hl} w={Math.round(c.w)} h={Math.round(lay.B - c.top)} cut={c.cut == null ? null : Math.round(c.cut - c.top)} seed={c.i} id={`${uid}c${c.i}`}
-                  delay={`${Math.round((c.i / Math.max(1, n)) * 300)}ms`} on={c.i === cur} hub={hub} calm={ph === "done" && held == null} ask={ask} />
+                  delay={`${Math.round((c.i / Math.max(1, n)) * 300)}ms`} on={c.i === cur} hub={hub} calm={ph === "done" && held == null} ask={ask} twinkle={ph === "done" && c.hl} />
               )}
             </div>
           ))}
@@ -1264,7 +1295,7 @@ export const COLUMN_CHART_CSS = `
   --cch-column:var(--garage-gray,#8b929c);--cch-highlight:var(--garage-accent,#2563eb);--cch-over:var(--garage-over,#dc2626);--cch-limit:var(--garage-text,#374151);
   --cch-grid:var(--garage-grid,#eceef1);--cch-axis:var(--garage-axis,#c4c8cf);--cch-surface:var(--garage-surface,#ffffff);
   --cch-text:var(--garage-text,#374151);--cch-text-muted:var(--garage-text-muted,#6b7280);--cch-text-strong:var(--garage-text-strong,#111827);--cch-tip-bg:var(--garage-tip-bg,#ffffff);--cch-tip-text:var(--garage-tip-text,#111827);--cch-tip-border:var(--garage-tip-border,rgba(17,24,39,.1));
-  --cch-glow-low:var(--garage-glow-low,#4a45d8);--cch-glow-mid:var(--garage-glow-mid,#5b5ef0);--cch-glow-high:var(--garage-glow-high,#0e9fbf);--cch-glow-spark:var(--garage-glow-spark,#e11d74);--cch-glow-violet:var(--garage-glow-violet,#7c3aed);--cch-glow-hot:var(--garage-glow-hot,#1e1b4b);--cch-glow-flare:var(--garage-glow-flare,#7f1d1d);--cch-glow-base:.5;--cch-glow-floor:.7;--cch-glow-violet-floor:.7;--cch-glow-track:.2;--cch-bloom:.5;
+  --cch-glow-low:var(--garage-glow-low,#4a45d8);--cch-glow-mid:var(--garage-glow-mid,#5b5ef0);--cch-glow-high:var(--garage-glow-high,#0e9fbf);--cch-glow-spark:var(--garage-glow-spark,#e11d74);--cch-glow-violet:var(--garage-glow-violet,#7c3aed);--cch-glow-hot:var(--garage-glow-hot,#1e1b4b);--cch-glow-flare:var(--garage-glow-flare,#7f1d1d);--cch-glow-base:.5;--cch-glow-floor:.7;--cch-glow-violet-floor:.7;--cch-glow-track:.2;--cch-bloom:.5;--cch-twinkle:var(--cch-glow-high);
   --cch-ramp-deep:var(--garage-ramp-deep,#4347c9);--cch-ramp-low:var(--garage-ramp-low,#3f52e0);--cch-ramp-high:var(--garage-ramp-high,#0369a1);--cch-ramp-tip:var(--garage-ramp-tip,#67e8f9);
   --cch-over-deep:var(--garage-over-deep,#b32020);--cch-over-warm:var(--garage-over-warm,#f05a28);--cch-over-high:var(--garage-over-high,#fb923c);--cch-over-tip:var(--garage-over-tip,#fdba74);--cch-deep-bands:1;--cch-band-lit:#ffffff;--cch-band-dither:#172554;--cch-band-glow:#0e9fbf;--cch-band-over:#7f1d1d;--cch-cap-hot:#172554;--cch-lift:.84;--cch-lift-glow:.74;--cch-lift-lit:1.12;--cch-lift-sat:1.1;--cch-sheen-deep:#3730a3;--cch-sheen-high:#22d3ee;--cch-sheen-tip:#cffafe;--cch-over-sheen-deep:#991b1b;--cch-over-sheen-high:#fb923c;--cch-over-sheen-tip:#fde3b0;
 }
@@ -1341,8 +1372,11 @@ ${bandCss("cch", "y", 34, "grow")}
 .cch-play .cch-tail{animation:cch-mv var(--garage-duration-grow,.7s) var(--garage-ease-settle,cubic-bezier(.22,1,.36,1)) both,cch-tail var(--garage-duration-fade,.35s) ease both;animation-delay:var(--d),calc(var(--d) + var(--garage-duration-grow,.7s))}
 @keyframes cch-mv{from{transform:none}}
 @keyframes cch-tail{from{opacity:1}to{opacity:0}}
+.cch .cch-twinkle{opacity:0;fill:var(--cch-twinkle);animation:cch-twinkle var(--garage-duration-pulse,1.1s) ease}
+.cch-away .cch-twinkle{animation:none}
+@keyframes cch-twinkle{50%{opacity:1}}
 @media (prefers-reduced-motion:reduce){
-  .cch-band,.cch-load-band::after,.cch-load-run{display:none}
+  .cch .cch-twinkle,.cch-band,.cch-load-band::after,.cch-load-run{display:none}
   .cch-wait:not(.cch-fx-on) .cch-col{--cch-grow:1}
   .cch-wait .cch-late{opacity:1}
   .cch-play .cch-col,.cch-play .cch-late,.cch-play .cch-in::after,.cch-play .cch-over::after{animation:none}
@@ -1367,7 +1401,7 @@ ${bandCss("cch", "y", 34, "grow")}
   --cch-column:var(--garage-gray-dark,#6b7280);--cch-highlight:var(--garage-accent-dark,#4f8ff7);--cch-over:var(--garage-over-dark,#ef4444);--cch-limit:var(--garage-text-dark,#d1d5db);
   --cch-grid:var(--garage-grid-dark,#26282c);--cch-axis:var(--garage-axis-dark,#4b5058);--cch-surface:var(--garage-surface-dark,#1a1b1e);
   --cch-text:var(--garage-text-dark,#d1d5db);--cch-text-muted:var(--garage-text-muted-dark,#9ca3af);--cch-text-strong:var(--garage-text-strong-dark,#f9fafb);--cch-tip-bg:var(--garage-tip-bg-dark,#232428);--cch-tip-text:var(--garage-tip-text-dark,#f3f4f6);--cch-tip-border:var(--garage-tip-border-dark,rgba(255,255,255,.08));
-  --cch-glow-low:var(--garage-glow-low-dark,#3536a8);--cch-glow-mid:var(--garage-glow-mid-dark,#6d86f6);--cch-glow-high:var(--garage-glow-high-dark,#67d4f0);--cch-glow-spark:var(--garage-glow-spark-dark,#f08bd0);--cch-glow-violet:var(--garage-glow-violet-dark,#8b7cf6);--cch-glow-hot:var(--garage-glow-hot-dark,#eaf6ff);--cch-glow-flare:var(--garage-glow-flare-dark,#ffd0d0);--cch-glow-base:.28;--cch-glow-floor:.5;--cch-glow-violet-floor:.62;--cch-glow-track:.26;--cch-bloom:.85;
+  --cch-glow-low:var(--garage-glow-low-dark,#3536a8);--cch-glow-mid:var(--garage-glow-mid-dark,#6d86f6);--cch-glow-high:var(--garage-glow-high-dark,#67d4f0);--cch-glow-spark:var(--garage-glow-spark-dark,#f08bd0);--cch-glow-violet:var(--garage-glow-violet-dark,#8b7cf6);--cch-glow-hot:var(--garage-glow-hot-dark,#eaf6ff);--cch-glow-flare:var(--garage-glow-flare-dark,#ffd0d0);--cch-glow-base:.28;--cch-glow-floor:.5;--cch-glow-violet-floor:.62;--cch-glow-track:.26;--cch-bloom:.85;--cch-twinkle:color-mix(in oklab,var(--cch-glow-high),#fff 85%);
   --cch-ramp-deep:var(--garage-ramp-deep-dark,#3d46c2);--cch-ramp-low:var(--garage-ramp-low-dark,#4a5fe6);--cch-ramp-high:var(--garage-ramp-high-dark,#7fe0fa);--cch-ramp-tip:var(--garage-ramp-tip-dark,#d6f7ff);
   --cch-over-deep:var(--garage-over-deep-dark,#a31919);--cch-over-warm:var(--garage-over-warm-dark,#f8572f);--cch-over-high:var(--garage-over-high-dark,#ffab5c);--cch-over-tip:var(--garage-over-tip-dark,#ffcf8a);--cch-deep-bands:1.3;--cch-band-lit:#e6fbff;--cch-band-dither:#e6fbff;--cch-band-glow:#d6f7ff;--cch-band-over:#ffe3b0;--cch-cap-hot:#ffffff;--cch-lift:1.28;--cch-lift-glow:1.5;--cch-lift-lit:1.12;--cch-lift-sat:1.1;--cch-sheen-deep:#2b318f;--cch-sheen-high:#7fe0fa;--cch-sheen-tip:#e6fbff;--cch-over-sheen-deep:#7a1414;--cch-over-sheen-high:#ff9a3c;--cch-over-sheen-tip:#ffe3b0;
 }
@@ -1375,7 +1409,7 @@ ${bandCss("cch", "y", 34, "grow")}
 .cch.cch-glow:not(.dark *,.cch-dark *,.cch-dark){padding:var(--garage-panel-padding,16px);border-radius:var(--garage-radius,8px);background:var(--cch-surface)}
 @media (forced-colors:active){
 .cch{--garage-dim:1!important;--garage-tip-note:1!important}
-.cch,.cch-theme{--cch-column:CanvasText!important;--cch-highlight:Highlight!important;--cch-over:LinkText!important;--cch-limit:CanvasText!important;--cch-grid:GrayText!important;--cch-axis:CanvasText!important;--cch-surface:Canvas!important;--cch-text:CanvasText!important;--cch-text-muted:CanvasText!important;--cch-text-strong:CanvasText!important;--cch-tip-bg:Canvas!important;--cch-tip-text:CanvasText!important;--cch-tip-border:CanvasText!important;--cch-glow-low:Highlight!important;--cch-glow-mid:Highlight!important;--cch-glow-high:Highlight!important;--cch-glow-spark:Highlight!important;--cch-glow-violet:Highlight!important;--cch-glow-hot:Highlight!important;--cch-glow-flare:LinkText!important;--cch-ramp-deep:Highlight!important;--cch-ramp-low:Highlight!important;--cch-ramp-high:Highlight!important;--cch-ramp-tip:Highlight!important;--cch-sheen-deep:Highlight!important;--cch-sheen-high:Highlight!important;--cch-sheen-tip:Highlight!important;--cch-over-sheen-deep:LinkText!important;--cch-over-sheen-high:LinkText!important;--cch-over-sheen-tip:LinkText!important;--cch-over-deep:LinkText!important;--cch-over-warm:LinkText!important;--cch-over-high:LinkText!important;--cch-over-tip:LinkText!important;--cch-band-lit:Highlight!important;--cch-band-dither:Highlight!important;--cch-band-glow:Highlight!important;--cch-band-over:LinkText!important;--cch-cap-hot:CanvasText!important}
+.cch,.cch-theme{--cch-column:CanvasText!important;--cch-highlight:Highlight!important;--cch-over:LinkText!important;--cch-limit:CanvasText!important;--cch-grid:GrayText!important;--cch-axis:CanvasText!important;--cch-surface:Canvas!important;--cch-text:CanvasText!important;--cch-text-muted:CanvasText!important;--cch-text-strong:CanvasText!important;--cch-tip-bg:Canvas!important;--cch-tip-text:CanvasText!important;--cch-tip-border:CanvasText!important;--cch-glow-low:Highlight!important;--cch-glow-mid:Highlight!important;--cch-glow-high:Highlight!important;--cch-glow-spark:Highlight!important;--cch-glow-violet:Highlight!important;--cch-glow-hot:Highlight!important;--cch-twinkle:Highlight!important;--cch-glow-flare:LinkText!important;--cch-ramp-deep:Highlight!important;--cch-ramp-low:Highlight!important;--cch-ramp-high:Highlight!important;--cch-ramp-tip:Highlight!important;--cch-sheen-deep:Highlight!important;--cch-sheen-high:Highlight!important;--cch-sheen-tip:Highlight!important;--cch-over-sheen-deep:LinkText!important;--cch-over-sheen-high:LinkText!important;--cch-over-sheen-tip:LinkText!important;--cch-over-deep:LinkText!important;--cch-over-warm:LinkText!important;--cch-over-high:LinkText!important;--cch-over-tip:LinkText!important;--cch-band-lit:Highlight!important;--cch-band-dither:Highlight!important;--cch-band-glow:Highlight!important;--cch-band-over:LinkText!important;--cch-cap-hot:CanvasText!important}
 .cch{forced-color-adjust:none}
 .cch-plot .cch-fx,.cch-plot .cch-solid,.cch-band{display:none}
 .cch-plot .cch-pill,.cch-limit-name.cch-pill,.cch-move:focus-visible{outline:var(--garage-stroke-hair,1px) solid CanvasText}

@@ -153,6 +153,8 @@ type Role = "rest" | "lit" | "over" | "ghost";
 const v = (name: string) => `var(--ctx-${name})`;
 /** Opacity of the cells dither leaves out, and of a turn that still fits. */
 const UNDER = 0.14;
+/** In glow, the share of the lit mark's lit cells that twinkle, how many groups they start in, one after another across a beat, and how many beats each twinkles for. */
+const TWINKLE = { share: 1 / 10, phases: 8, beats: 3 };
 
 /** A dither or glow fill for one mark, `w` by `h` px. Bars grow along x; columns grow up. */
 function CellsSvg({ look, role, w, h, seed, axis, cap, id }: { look: "dither" | "glow"; role: Role; w: number; h: number; seed: number; axis: "x" | "y"; cap: boolean; id: string }) {
@@ -160,7 +162,7 @@ function CellsSvg({ look, role, w, h, seed, axis, cap, id }: { look: "dither" | 
   const ghost = role === "ghost";
   const r = ghost ? "rest" : role;
   const [across, reach] = axis === "x" ? [h, w] : [w, h];
-  const { size, cells } = visualCells({ look, role: r, across, reach, seed, dense: ghost ? 0 : 1, under: !glow });
+  const { size, step, cells } = visualCells({ look, role: r, across, reach, seed, dense: ghost ? 0 : 1, under: !glow });
   const at = axis === "x" ? (c: Cell) => [c.a, c.c] as const : (c: Cell) => [c.c, h - c.a - size] as const;
   type G = { k: number; n: number; g: number; spark: number; lit: boolean; cells: Cell[] };
   const groups = new Map<string, G>();
@@ -203,7 +205,26 @@ function CellsSvg({ look, role, w, h, seed, axis, cap, id }: { look: "dither" | 
   const all = [...groups.values()];
   const bloom = glow && !ghost && r !== "rest";
   const capFill = r === "over" ? v("over-high") : r === "rest" ? v("bar") : glow ? v("glow-high") : v("ramp-tip");
+  const place = (c: Cell) => [Math.floor(c.c / step), c.a / step] as const;
+  const picked = glow && r === "lit" ? cells.filter((c) => c.lit && noise(place(c)[0] + 41, place(c)[1] + 53, 0) < TWINKLE.share) : [];
+  const twinkles = picked.length === 0 ? [] : Array.from({ length: TWINKLE.phases }, (_, i) => {
+    const steps = new Map<number, Cell[]>();
+    for (const c of picked) {
+      if (Math.floor(noise(place(c)[0] + 5, place(c)[1] + 11, 0) * TWINKLE.phases) !== i) continue;
+      const k = Math.round(c.k * 10) / 10;
+      steps.set(k, [...(steps.get(k) ?? []), c]);
+    }
+    if (steps.size === 0) return null;
+    const paths = [...steps].map(([k, cs]) => <path key={k} d={cellPath(cs, size, at, true)} style={{ fillOpacity: `calc(${v("glow-base")} + ${+(0.8 * k).toFixed(2)})` }} />);
+    return (
+      <svg key={`${i} ${w} ${h}`} className="ctx-fx ctx-twinkle" width={w} height={h} aria-hidden="true" style={{ animationDelay: `calc(var(--garage-duration-pulse,1.1s) * ${i / TWINKLE.phases})`, animationIterationCount: TWINKLE.beats }}>
+        <g filter={`url(#${id}b)`} style={{ opacity: v("bloom") }}>{paths}</g>
+        {paths}
+      </svg>
+    );
+  });
   return (
+    <>
     <svg className="ctx-fx" width={w} height={h} aria-hidden="true">
       {bloom && <filter id={`${id}b`} x="-50%" y="-200%" width="200%" height="500%"><feGaussianBlur stdDeviation={3} /></filter>}
       {bloom ? (
@@ -215,6 +236,8 @@ function CellsSvg({ look, role, w, h, seed, axis, cap, id }: { look: "dither" | 
       ) : draw(all)}
       {cap && (axis === "x" ? <rect x={w - GAP} y={0} width={GAP} height={h} style={{ fill: capFill }} /> : <rect x={0} y={0} width={w} height={GAP} style={{ fill: capFill }} />)}
     </svg>
+    {twinkles}
+    </>
   );
 }
 
@@ -523,6 +546,14 @@ export function Context({ size, limit: limitProp, kinds, turns, pace: paceProp, 
   const text = sentence.join("");
   // said once it changes, as the reader picks: an answer that loads finished says nothing
   const [first] = useState(text);
+  const [away, setAway] = useState(false);
+  useEffect(() => {
+    const el = wrap.current;
+    if (!el || visual !== "glow") return;
+    const io = new IntersectionObserver(([e]) => setAway(!e.isIntersecting));
+    io.observe(el);
+    return () => io.disconnect();
+  }, [visual]);
 
   const leftWord = (r: { left: number }) => (r.left < 0 ? t.pastBy(tk(-r.left)) : t.toGo(tk(r.left)));
   const toggle = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
@@ -543,7 +574,7 @@ export function Context({ size, limit: limitProp, kinds, turns, pace: paceProp, 
   const urgent = now.past || !now.plenty;
   const offer = summarise && !summarised ? t.offer({ through: summarise.through, frees: tk(summarise.frees), turns: pace ? Math.max(0, Math.floor((now.left + summarise.frees) / pace)) : undefined, keep: turns ? turns.length - summarise.through : undefined, instead: shown === "items" && sel.length > 0 }) : "";
   const hasFoot = offer || removing || (onSummarise && !summarised) || (summarised && onViewSummary);
-  const cls = ["ctx", `ctx-${visual}`, className ?? ""].filter(Boolean).join(" ");
+  const cls = ["ctx", `ctx-${visual}`, visual === "glow" && away ? "ctx-away" : "", className ?? ""].filter(Boolean).join(" ");
   const sorted = [...kinds].filter((k) => k.tokens > 0).sort((a, b) => b.tokens - a.tokens);
   const grew = items.filter((x) => x.turn != null).sort((a, b) => b.tokens - a.tokens).slice(0, 3);
 
@@ -657,7 +688,7 @@ export const CONTEXT_CSS = `
   --ctx-over-deep:var(--garage-over-deep,#b32020);--ctx-over-warm:var(--garage-over-warm,#f05a28);--ctx-over-high:var(--garage-over-high,#fb923c);--ctx-over-tip:var(--garage-over-tip,#fdba74);
   --ctx-limit:var(--garage-text,#374151);--ctx-hatch:var(--garage-axis,#c4c8cf);--ctx-border:var(--garage-axis,#c4c8cf);--ctx-grid:var(--garage-grid,#eceef1);--ctx-surface:var(--garage-surface,#ffffff);
   --ctx-ramp-deep:var(--garage-ramp-deep,#4347c9);--ctx-ramp-low:var(--garage-ramp-low,#3f52e0);--ctx-ramp-high:var(--garage-ramp-high,#0369a1);--ctx-ramp-tip:var(--garage-ramp-tip,#67e8f9);--ctx-deep-bands:1;--ctx-sheen-deep:#3730a3;--ctx-sheen-high:#22d3ee;--ctx-sheen-tip:#cffafe;
-  --ctx-glow-low:var(--garage-glow-low,#4a45d8);--ctx-glow-mid:var(--garage-glow-mid,#5b5ef0);--ctx-glow-high:var(--garage-glow-high,#0e9fbf);--ctx-glow-spark:var(--garage-glow-spark,#e11d74);--ctx-glow-violet:var(--garage-glow-violet,#7c3aed);--ctx-glow-hot:var(--garage-glow-hot,#1e1b4b);--ctx-glow-flare:var(--garage-glow-flare,#7f1d1d);--ctx-glow-base:.5;--ctx-glow-floor:.7;--ctx-glow-violet-floor:.7;--ctx-glow-track:.2;
+  --ctx-glow-low:var(--garage-glow-low,#4a45d8);--ctx-glow-mid:var(--garage-glow-mid,#5b5ef0);--ctx-glow-high:var(--garage-glow-high,#0e9fbf);--ctx-glow-spark:var(--garage-glow-spark,#e11d74);--ctx-glow-violet:var(--garage-glow-violet,#7c3aed);--ctx-glow-hot:var(--garage-glow-hot,#1e1b4b);--ctx-twinkle:var(--ctx-glow-high);--ctx-glow-flare:var(--garage-glow-flare,#7f1d1d);--ctx-glow-base:.5;--ctx-glow-floor:.7;--ctx-glow-violet-floor:.7;--ctx-glow-track:.2;
   --ctx-text:var(--garage-text,#374151);--ctx-text-muted:var(--garage-text-muted,#6b7280);--ctx-text-strong:var(--garage-text-strong,#111827);
 }
 .ctx{--ctx-solid-x:${solidOf("x")};--ctx-solid-y:${solidOf("y")};--ctx-solid-over:linear-gradient(to right,var(--ctx-over-deep),var(--ctx-over) 40%,var(--ctx-over-warm) 75%,var(--ctx-over-high) 95%,var(--ctx-over-tip));--ctx-grain:url("${GRAIN.mid}");--ctx-grain-quiet:url("${GRAIN.quiet}");
@@ -742,8 +773,12 @@ export const CONTEXT_CSS = `
 }
 .ctx-btn.ctx-link:active{background:none}
 .ctx-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.ctx-twinkle{pointer-events:none;opacity:0;fill:var(--ctx-twinkle);animation:ctx-twinkle var(--garage-duration-pulse,1.1s) ease}
+.ctx-away .ctx-twinkle{animation:none}
+@keyframes ctx-twinkle{50%{opacity:1}}
 @media (prefers-reduced-motion:reduce){
   .ctx button{transition:none}
+  .ctx-twinkle{display:none}
 }
 :where(.ctx-dark .ctx,.ctx.ctx-dark,.ctx-dark .ctx-theme,.ctx-theme.ctx-dark,.dark .ctx,.dark .ctx-theme,.ctx.ctx-glow){
   --ctx-bloom:.85;
@@ -751,13 +786,13 @@ export const CONTEXT_CSS = `
   --ctx-over-deep:var(--garage-over-deep-dark,#a31919);--ctx-over-warm:var(--garage-over-warm-dark,#f8572f);--ctx-over-high:var(--garage-over-high-dark,#ffab5c);--ctx-over-tip:var(--garage-over-tip-dark,#ffcf8a);
   --ctx-limit:var(--garage-text-dark,#d1d5db);--ctx-hatch:var(--garage-axis-dark,#4b5058);--ctx-border:var(--garage-axis-dark,#4b5058);--ctx-grid:var(--garage-grid-dark,#26282c);--ctx-surface:var(--garage-surface-dark,#1a1b1e);
   --ctx-ramp-deep:var(--garage-ramp-deep-dark,#3d46c2);--ctx-ramp-low:var(--garage-ramp-low-dark,#4a5fe6);--ctx-ramp-high:var(--garage-ramp-high-dark,#7fe0fa);--ctx-ramp-tip:var(--garage-ramp-tip-dark,#d6f7ff);--ctx-deep-bands:1.3;--ctx-sheen-deep:#2b318f;--ctx-sheen-high:#7fe0fa;--ctx-sheen-tip:#e6fbff;
-  --ctx-glow-low:var(--garage-glow-low-dark,#3536a8);--ctx-glow-mid:var(--garage-glow-mid-dark,#6d86f6);--ctx-glow-high:var(--garage-glow-high-dark,#67d4f0);--ctx-glow-spark:var(--garage-glow-spark-dark,#f08bd0);--ctx-glow-violet:var(--garage-glow-violet-dark,#8b7cf6);--ctx-glow-hot:var(--garage-glow-hot-dark,#eaf6ff);--ctx-glow-flare:var(--garage-glow-flare-dark,#ffd0d0);--ctx-glow-base:.28;--ctx-glow-floor:.5;--ctx-glow-violet-floor:.62;--ctx-glow-track:.26;
+  --ctx-glow-low:var(--garage-glow-low-dark,#3536a8);--ctx-glow-mid:var(--garage-glow-mid-dark,#6d86f6);--ctx-glow-high:var(--garage-glow-high-dark,#67d4f0);--ctx-glow-spark:var(--garage-glow-spark-dark,#f08bd0);--ctx-glow-violet:var(--garage-glow-violet-dark,#8b7cf6);--ctx-glow-hot:var(--garage-glow-hot-dark,#eaf6ff);--ctx-twinkle:color-mix(in oklab,var(--ctx-glow-high),#fff 85%);--ctx-glow-flare:var(--garage-glow-flare-dark,#ffd0d0);--ctx-glow-base:.28;--ctx-glow-floor:.5;--ctx-glow-violet-floor:.62;--ctx-glow-track:.26;
   --ctx-text:var(--garage-text-dark,#d1d5db);--ctx-text-muted:var(--garage-text-muted-dark,#9ca3af);--ctx-text-strong:var(--garage-text-strong-dark,#f9fafb);
 }
 /* glow is light on dark: on a light page it takes the dark values and paints its own dark panel */
 .ctx.ctx-glow:not(.dark *,.ctx-dark *,.ctx-dark){padding:var(--garage-panel-padding,16px);border-radius:var(--garage-radius,8px);background:var(--ctx-surface)}
 @media (forced-colors:active){
-.ctx,.ctx-theme{--ctx-highlight:Highlight!important;--ctx-over:LinkText!important;--ctx-bar:CanvasText!important;--ctx-over-deep:LinkText!important;--ctx-over-warm:LinkText!important;--ctx-over-high:LinkText!important;--ctx-over-tip:LinkText!important;--ctx-limit:CanvasText!important;--ctx-hatch:GrayText!important;--ctx-border:CanvasText!important;--ctx-grid:GrayText!important;--ctx-surface:Canvas!important;--ctx-ramp-deep:Highlight!important;--ctx-ramp-low:Highlight!important;--ctx-ramp-high:Highlight!important;--ctx-ramp-tip:Highlight!important;--ctx-sheen-deep:Highlight!important;--ctx-sheen-high:Highlight!important;--ctx-sheen-tip:Highlight!important;--ctx-glow-low:Highlight!important;--ctx-glow-mid:Highlight!important;--ctx-glow-high:Highlight!important;--ctx-glow-spark:Highlight!important;--ctx-glow-violet:Highlight!important;--ctx-glow-hot:Highlight!important;--ctx-glow-flare:LinkText!important;--ctx-text:CanvasText!important;--ctx-text-muted:CanvasText!important;--ctx-text-strong:CanvasText!important}
+.ctx,.ctx-theme{--ctx-highlight:Highlight!important;--ctx-over:LinkText!important;--ctx-bar:CanvasText!important;--ctx-over-deep:LinkText!important;--ctx-over-warm:LinkText!important;--ctx-over-high:LinkText!important;--ctx-over-tip:LinkText!important;--ctx-limit:CanvasText!important;--ctx-hatch:GrayText!important;--ctx-border:CanvasText!important;--ctx-grid:GrayText!important;--ctx-surface:Canvas!important;--ctx-ramp-deep:Highlight!important;--ctx-ramp-low:Highlight!important;--ctx-ramp-high:Highlight!important;--ctx-ramp-tip:Highlight!important;--ctx-sheen-deep:Highlight!important;--ctx-sheen-high:Highlight!important;--ctx-sheen-tip:Highlight!important;--ctx-glow-low:Highlight!important;--ctx-glow-mid:Highlight!important;--ctx-glow-high:Highlight!important;--ctx-glow-spark:Highlight!important;--ctx-glow-violet:Highlight!important;--ctx-glow-hot:Highlight!important;--ctx-twinkle:Highlight!important;--ctx-glow-flare:LinkText!important;--ctx-text:CanvasText!important;--ctx-text-muted:CanvasText!important;--ctx-text-strong:CanvasText!important}
 .ctx{forced-color-adjust:none}
 .ctx-fx,.ctx-mark::before,.ctx-mark::after{display:none}
 .ctx-fxon .ctx-mark{opacity:1}

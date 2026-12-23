@@ -175,9 +175,9 @@ const LOOK = { size: 2, step: 3, from: 0.5, rise: 0.6, curve: 1.3 };
  * Glow's numbers, as on the Sankey: 4px cells on a 5px grid with a rounded corner. A cell is lit
  * when its noise is under `lit` plus `rise` times how far along the shape it is (every cell of a
  * step under `thin` cells thick); lit cells bloom by `blur` px, and in dark a hot cell blooms
- * `hotBlur` px of its own.
+ * `hotBlur` px of its own. The step pointed at brightens by `liftLit` and saturates by `liftSat`.
  */
-const GLOW = { size: 4, step: 5, corner: 0.8, lit: 0.45, rise: 0.5, thin: 3, blur: 3, hotBlur: 2 };
+const GLOW = { size: 4, step: 5, corner: 0.8, lit: 0.45, rise: 0.5, thin: 3, blur: 3, hotBlur: 2, liftLit: 1.12, liftSat: 1.1 };
 /** The band of light's angle (it leans 24 degrees, as on the Sankey) and its half width along its travel. */
 const LIGHT = { angle: 114, half: 48 };
 
@@ -705,6 +705,10 @@ export function Funnel({ data = NONE, highlight, whatIf: canMove = true, format,
                   ))}
                   <filter id={`${gid}bl`} x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation={GLOW.blur} /></filter>
                   <filter id={`${gid}hb`} x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation={GLOW.hotBlur} /></filter>
+                  <filter id={`${gid}lift`} colorInterpolationFilters="sRGB">
+                    <feComponentTransfer><feFuncR type="linear" slope={GLOW.liftLit} /><feFuncG type="linear" slope={GLOW.liftLit} /><feFuncB type="linear" slope={GLOW.liftLit} /></feComponentTransfer>
+                    <feColorMatrix type="saturate" values={`${GLOW.liftSat}`} />
+                  </filter>
                 </>
               ) : dither ? (
                 <>
@@ -714,6 +718,7 @@ export function Funnel({ data = NONE, highlight, whatIf: canMove = true, format,
                   <mask id={`${gid}p`} maskUnits="userSpaceOnUse" x={0} y={0} width={F} height={T}>
                     {askedStrips(span[0], span[1]).map((s) => <rect key={s.x} x={s.x} width={s.w} height={T} fill={`url(#${gid}t${s.n})`} />)}
                   </mask>
+                  <mask id={`${gid}w`} maskUnits="userSpaceOnUse" x={0} y={0} width={F} height={T}><rect width={F} height={T} fill={`url(#${gid}t16)`} /></mask>
                 </>
               ) : (
                 <pattern id={`${gid}g`} patternUnits="userSpaceOnUse" width={128} height={128}><image href={GRAIN} width={128} height={128} /></pattern>
@@ -722,7 +727,7 @@ export function Funnel({ data = NONE, highlight, whatIf: canMove = true, format,
             {segs.map((s, i) => {
               const fill = { fill: `url(#${gid}h)` };
               return (
-                <g key={i} className={`fnl-seg${i === asked ? " fnl-hl" : ""}${i === cur ? " fnl-on" : ""}`}>
+                <g key={i} className={`fnl-seg${i === asked ? " fnl-hl" : ""}${i === cur ? " fnl-on" : ""}`} filter={glow && i === cur ? `url(#${gid}lift)` : undefined}>
                   {glow ? (
                     // glow: every cell stays as a dim track, and the lit cells bloom over it;
                     // the odd lit cell sparks pink, violet or hot, a hot cell tinted toward the band's cyan
@@ -740,7 +745,7 @@ export function Funnel({ data = NONE, highlight, whatIf: canMove = true, format,
                       );
                     })()
                   ) : (
-                    <path className="fnl-fill" d={s.d} style={fill} mask={dither ? `url(#${gid}p)` : undefined} />
+                    <path className="fnl-fill" d={s.d} style={fill} mask={dither ? `url(#${gid}${i === cur ? "w" : "p"})` : undefined} />
                   )}
                   {/* solid's grain, laid over the step in its own shape */}
                   {!dither && !glow && BANDS.map((_, k) => <path key={k} className="fnl-sheen" d={s.d} fill={`url(#${gid}b${k})`} />)}
@@ -763,7 +768,7 @@ export function Funnel({ data = NONE, highlight, whatIf: canMove = true, format,
           const at = (x: number) => (x - F / 2) * sin + travel / 2;
           return (
             <i
-              key={cur}
+              key={`light${cur}`}
               className="fnl-light"
               style={{
                 width: F,
@@ -851,6 +856,7 @@ export const FUNNEL_CSS = `
 .fnl-ghost{fill:none;stroke:var(--fnl-text-muted);stroke-width:var(--garage-stroke-hair,1px);stroke-dasharray:3 3;pointer-events:none}
 .fnl-seg{transition:opacity var(--garage-duration-state,.15s) ease}
 .fnl-some .fnl-seg:not(.fnl-on){opacity:var(--garage-dim,.35)}
+.fnl-glow .fnl-on{--fnl-bloom:1}
 @property --fnl-b{syntax:"<length>";inherits:false;initial-value:0px}
 .fnl-light{transform-origin:0 0;--fnl-light-fill:color-mix(in srgb,var(--fnl-band-lit) 62%,transparent);
   --fnl-light-mask:linear-gradient(var(--fnl-angle),transparent calc(var(--fnl-b) - var(--fnl-half)),rgb(0 0 0/30%) calc(var(--fnl-b) - var(--fnl-half) * .4),black var(--fnl-b),rgb(0 0 0/30%) calc(var(--fnl-b) + var(--fnl-half) * .4),transparent calc(var(--fnl-b) + var(--fnl-half)));

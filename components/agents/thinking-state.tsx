@@ -227,6 +227,7 @@ export function ThinkingState({ steps, status, startedAt, duration, defaultOpen 
   const from = Number.isFinite(given) ? given : (span?.from ?? null);
   const seconds = shown === "thinking" ? null : finalSeconds(duration, from, span?.to ?? null);
   const line = headline(shown, steps, seconds, t);
+  const [firstLine] = useState(line);
 
   // Screen readers hear the line when it changes, at most once in ANNOUNCE_MS,
   // and always the latest. One that mounts finished (an earlier answer) says nothing.
@@ -263,7 +264,9 @@ export function ThinkingState({ steps, status, startedAt, duration, defaultOpen 
             {shown === "done" ? CHECK : ICON.failed}
           </svg>
         )}
-        <span className="tst-now">{line}</span>
+        <span key={line} className={`tst-now${line === firstLine ? "" : " tst-swap"}`}>
+          {line}
+        </span>
         {shown === "thinking" && from != null && <Clock from={from} format={t.time} />}
         <svg className="tst-chev" viewBox="0 0 12 12" aria-hidden="true">
           <path d="m3 4.5 3 3 3-3" />
@@ -311,6 +314,7 @@ export const THINKING_STATE_CSS = `
 .tst[data-status=error] .tst-end{stroke:var(--tst-over)}
 .tst-end.tst-pop{animation:tst-pop var(--garage-duration-fade,.35s) var(--garage-ease-settle,cubic-bezier(.22,1,.36,1)) backwards}
 .tst-now{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;transition:color var(--garage-duration-state,.15s) ease}
+.tst-now.tst-swap{animation:tst-swap var(--garage-duration-move,.5s) var(--garage-ease-settle,cubic-bezier(.22,1,.36,1)) backwards}
 .tst[data-status=done] .tst-now{color:var(--tst-text-muted)}
 .tst-time{flex:none;color:var(--tst-text-muted);font-variant-numeric:tabular-nums}
 .tst-chev{flex:none;width:12px;height:12px;fill:none;stroke:var(--tst-text-muted);stroke-width:var(--garage-stroke-line,1.5px);stroke-linecap:round;stroke-linejoin:round;transition:transform var(--garage-duration-state,.15s) ease,stroke var(--garage-duration-state,.15s) ease}
@@ -327,7 +331,8 @@ export const THINKING_STATE_CSS = `
 @keyframes tst-fade{from{opacity:0}}
 @keyframes tst-pulse{from{opacity:var(--garage-pulse,.35)}}
 @keyframes tst-pop{from{transform:scale(.4);opacity:0}}
-@media (prefers-reduced-motion:reduce){.tst-step,.tst-step .tst-icon circle,.tst-pop{animation:none}.tst-chev{transition:none}}
+@keyframes tst-swap{from{opacity:0;filter:blur(.65em);transform:translateY(.35em)}}
+@media (prefers-reduced-motion:reduce){.tst-step,.tst-step .tst-icon circle,.tst-end.tst-pop,.tst-now.tst-swap{animation:none}.tst-chev{transition:none}}
 :where(.tst-dark .tst,.tst.tst-dark,.tst-dark .tst-theme,.tst-theme.tst-dark,.dark .tst,.dark .tst-theme){
   --tst-spark:var(--garage-accent-dark,#4f8ff7);--tst-rest:var(--garage-gray-dark,#6b7280);--tst-over:var(--garage-over-dark,#ef4444);
   --tst-surface:var(--garage-surface-dark,#1a1b1e);--tst-text:var(--garage-text-dark,#d1d5db);--tst-text-muted:var(--garage-text-muted-dark,#9ca3af);--tst-text-strong:var(--garage-text-strong-dark,#f9fafb);

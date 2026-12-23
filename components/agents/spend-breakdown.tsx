@@ -263,6 +263,7 @@ const capOf = (j: number, glow: boolean) => (!glow ? `var(--spd-${rampOf(j).mid}
  * Other is gray, denser (dither) or brighter (glow) by its place along the whole bar. Every
  * part gets its own grid from its own edge, so the 2px gap between parts stays even. A part
  * too thin for a cell is drawn whole, and a solid 2px cap marks the total. In px along the track.
+ * Pointed at, dither draws every cell of every part and the cap goes bright.
  */
 function StackCells({ look, segs, w, seed, id, colour, named, on, twinkle }: {
   look: "dither" | "glow";
@@ -301,7 +302,7 @@ function StackCells({ look, segs, w, seed, id, colour, named, on, twinkle }: {
   const cols = (cs: readonly Cell[]) => new Set(cs.map((c) => c.a)).size;
   for (const s of segs) {
     if (named(s.j)) {
-      const v = visualCells({ look, role: "lit", across: h, reach: s.len + LOOK[look].step / 2, seed: seed + 31 * s.j });
+      const v = visualCells({ look, role: "lit", across: h, reach: s.len + LOOK[look].step / 2, seed: seed + 31 * s.j, dense: on && !glow ? Infinity : 1 });
       // in glow every cell of a part is lit: unlit cells at each part's start would blur where one part meets the next
       const cells = glow ? v.cells.map((c) => (c.lit ? c : { ...c, lit: true, n: noise(c.a, c.c, seed + s.j) })) : v.cells;
       if (cols(cells) > 1) lit.push({ j: s.j, k: s.k, x: s.x, cells, size: v.size, at: fit(cells, v.size, s.len) });
@@ -316,7 +317,7 @@ function StackCells({ look, segs, w, seed, id, colour, named, on, twinkle }: {
     const by = new Map<number, Cell[]>();
     for (const c of cells) {
       const k = near(s.x + at(c.a) + size / 2);
-      if (!glow && k <= (BAYER[(((c.c - off) / step) % 4) * 4 + ((c.a / step) % 4)] + 0.5) / 16) continue;
+      if (!glow && !on && k <= (BAYER[(((c.c - off) / step) % 4) * 4 + ((c.a / step) % 4)] + 0.5) / 16) continue;
       // glow steps its opacity toward the total in twentieths
       const q = glow ? Math.round(k * 20) / 20 : 1;
       by.set(q, [...(by.get(q) ?? []), c]);
@@ -324,7 +325,7 @@ function StackCells({ look, segs, w, seed, id, colour, named, on, twinkle }: {
     if (!by.size && s.len > 0) whole.push(s);
     for (const [k, cs] of by) groups.push({ j: s.j, i: s.k, k, d: cellPath(cs, size, (c) => [s.x + at(c.a), c.c], glow) });
   }
-  const cap = last && named(last.j) ? capOf(last.j, glow) : last ? colour(last.j) : "";
+  const cap = on && !glow ? "var(--spd-cap-hot)" : last && named(last.j) ? capOf(last.j, glow) : last ? colour(last.j) : "";
   // the band of light is made of every cell of every part, dither's pixels whole
   const band: FxPart[] = !on ? [] : segs.flatMap((s) => {
     const v = visualCells({ look, role: "lit", across: h, reach: s.len + LOOK[look].step / 2, seed: seed + 31 * s.j, dense: Infinity });
@@ -1007,12 +1008,12 @@ function swatchCss(look: Visual): string {
 
 export const SPEND_BREAKDOWN_CSS = `
 :where(.spd,.spd-theme){
-  --spd-bloom:.5;
+  --spd-bloom:.5;--spd-lift-lit:1.12;--spd-lift-sat:1.1;
   --spd-part-1:var(--garage-accent,#2563eb);--spd-part-2:#00a383;--spd-part-3:#8a428e;--spd-other:#aeb3ba;
   --spd-over:var(--garage-over,#dc2626);--spd-over-deep:var(--garage-over-deep,#b32020);--spd-over-warm:var(--garage-over-warm,#f05a28);--spd-over-high:var(--garage-over-high,#fb923c);--spd-over-tip:var(--garage-over-tip,#fdba74);
   --spd-limit:var(--garage-text,#374151);--spd-hatch:var(--garage-axis,#c4c8cf);--spd-grid:var(--garage-grid,#eceef1);--spd-surface:var(--garage-surface,#ffffff);
   --spd-part-2-deep:#065f52;--spd-part-2-low:#03806b;--spd-part-2-high:#2fb67a;--spd-part-2-tip:#d9f99d;--spd-part-3-deep:#4a1d55;--spd-part-3-low:#6d2f75;--spd-part-3-high:#c56cc0;--spd-part-3-tip:#f5c6ef;
-  --spd-ramp-deep:var(--garage-ramp-deep,#4347c9);--spd-ramp-low:var(--garage-ramp-low,#3f52e0);--spd-ramp-high:var(--garage-ramp-high,#0369a1);--spd-ramp-tip:var(--garage-ramp-tip,#67e8f9);--spd-deep-bands:1;--spd-band-lit:#ffffff;--spd-band-dither:#172554;--spd-band-glow:#0e9fbf;--spd-sheen-deep:#3730a3;--spd-sheen-high:#22d3ee;--spd-sheen-tip:#cffafe;
+  --spd-ramp-deep:var(--garage-ramp-deep,#4347c9);--spd-ramp-low:var(--garage-ramp-low,#3f52e0);--spd-ramp-high:var(--garage-ramp-high,#0369a1);--spd-ramp-tip:var(--garage-ramp-tip,#67e8f9);--spd-deep-bands:1;--spd-band-lit:#ffffff;--spd-band-dither:#172554;--spd-band-glow:#0e9fbf;--spd-cap-hot:#172554;--spd-sheen-deep:#3730a3;--spd-sheen-high:#22d3ee;--spd-sheen-tip:#cffafe;
   --spd-glow-low:var(--garage-glow-low,#4a45d8);--spd-glow-mid:var(--garage-glow-mid,#5b5ef0);--spd-glow-high:var(--garage-glow-high,#0e9fbf);--spd-glow-hot:var(--garage-glow-hot,#1e1b4b);--spd-glow-base:.5;--spd-glow-floor:.7;--spd-glow-violet-floor:.7;--spd-glow-track:.2;
   --spd-text:var(--garage-text,#374151);--spd-text-muted:var(--garage-text-muted,#6b7280);--spd-text-strong:var(--garage-text-strong,#111827);--spd-tip-bg:var(--garage-tip-bg,#ffffff);--spd-tip-text:var(--garage-tip-text,#111827);--spd-tip-border:var(--garage-tip-border,rgba(17,24,39,.1));
 }
@@ -1056,7 +1057,8 @@ export const SPEND_BREAKDOWN_CSS = `
 .spd-solid .spd-seg::after{content:"";position:absolute;inset:0;border-radius:inherit;background:var(--spd-grain-quiet);mix-blend-mode:overlay}
 .spd-solid .spd-seg-lit::after{background:var(--spd-grain)}
 .spd-bar:has(.spd-fx) .spd-seg{opacity:0}
-.spd-fx{position:absolute;top:0;inset-inline-start:0;overflow:visible}
+.spd-fx{position:absolute;top:0;inset-inline-start:0;overflow:visible;transition:filter var(--garage-duration-state,.15s) ease}
+.spd-on .spd-fx-glow{--spd-bloom:1;filter:brightness(var(--spd-lift-lit)) saturate(var(--spd-lift-sat))}
 .spd:dir(rtl) .spd-fx{transform:scaleX(-1)}
 ${bandCss("spd", "x", 48, "long")}
 .spd-band{--spd-band-thick:var(--garage-bar,16px)}
@@ -1077,7 +1079,7 @@ i.spd-band{position:absolute;inset:0;border-start-end-radius:var(--garage-radius
 @media (prefers-reduced-motion:reduce){
   .spd-wait .spd-run,.spd-wait:dir(rtl) .spd-run{clip-path:none}
   .spd-play .spd-run,.spd-play:dir(rtl) .spd-run,.spd-play.spd-running .spd-rows-step .spd-row:nth-last-child(2) .spd-run{animation:none}
-  .spd-bar,.spd-run,.spd-seg,.spd-switch button{transition:none}
+  .spd-bar,.spd-run,.spd-seg,.spd-fx,.spd-switch button{transition:none}
   .spd-twinkle{animation:none}
   .spd-band{display:none}
 }
@@ -1094,12 +1096,12 @@ i.spd-band{position:absolute;inset:0;border-start-end-radius:var(--garage-radius
 .spd-tip small.spd-ink{opacity:1}
 .spd-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 :where(.spd-dark .spd,.spd.spd-dark,.spd-dark .spd-theme,.spd-theme.spd-dark,.dark .spd,.dark .spd-theme,.spd.spd-glow){
-  --spd-bloom:.85;
+  --spd-bloom:.85;--spd-lift-lit:1.12;--spd-lift-sat:1.1;
   --spd-part-1:var(--garage-accent-dark,#4f8ff7);--spd-part-2:#14ab8d;--spd-part-3:#9e4f98;--spd-other:#4e535c;
   --spd-over:var(--garage-over-dark,#ef4444);--spd-over-deep:var(--garage-over-deep-dark,#a31919);--spd-over-warm:var(--garage-over-warm-dark,#f8572f);--spd-over-high:var(--garage-over-high-dark,#ffab5c);--spd-over-tip:var(--garage-over-tip-dark,#ffcf8a);
   --spd-limit:var(--garage-text-dark,#d1d5db);--spd-hatch:var(--garage-axis-dark,#4b5058);--spd-grid:var(--garage-grid-dark,#26282c);--spd-surface:var(--garage-surface-dark,#1a1b1e);
   --spd-part-2-deep:#0d5a4f;--spd-part-2-low:#10826f;--spd-part-2-high:#9be07a;--spd-part-2-tip:#e6fbb5;--spd-part-3-deep:#4a1f55;--spd-part-3-low:#743a77;--spd-part-3-high:#e08ad0;--spd-part-3-tip:#ffd6f3;
-  --spd-ramp-deep:var(--garage-ramp-deep-dark,#3d46c2);--spd-ramp-low:var(--garage-ramp-low-dark,#4a5fe6);--spd-ramp-high:var(--garage-ramp-high-dark,#7fe0fa);--spd-ramp-tip:var(--garage-ramp-tip-dark,#d6f7ff);--spd-deep-bands:1.3;--spd-band-lit:#e6fbff;--spd-band-dither:#e6fbff;--spd-band-glow:#d6f7ff;--spd-sheen-deep:#2b318f;--spd-sheen-high:#7fe0fa;--spd-sheen-tip:#e6fbff;
+  --spd-ramp-deep:var(--garage-ramp-deep-dark,#3d46c2);--spd-ramp-low:var(--garage-ramp-low-dark,#4a5fe6);--spd-ramp-high:var(--garage-ramp-high-dark,#7fe0fa);--spd-ramp-tip:var(--garage-ramp-tip-dark,#d6f7ff);--spd-deep-bands:1.3;--spd-band-lit:#e6fbff;--spd-band-dither:#e6fbff;--spd-band-glow:#d6f7ff;--spd-cap-hot:#ffffff;--spd-sheen-deep:#2b318f;--spd-sheen-high:#7fe0fa;--spd-sheen-tip:#e6fbff;
   --spd-glow-low:var(--garage-glow-low-dark,#3536a8);--spd-glow-mid:var(--garage-glow-mid-dark,#6d86f6);--spd-glow-high:var(--garage-glow-high-dark,#67d4f0);--spd-glow-hot:var(--garage-glow-hot-dark,#eaf6ff);--spd-glow-base:.28;--spd-glow-floor:.5;--spd-glow-violet-floor:.62;--spd-glow-track:.26;
   --spd-text:var(--garage-text-dark,#d1d5db);--spd-text-muted:var(--garage-text-muted-dark,#9ca3af);--spd-text-strong:var(--garage-text-strong-dark,#f9fafb);--spd-tip-bg:var(--garage-tip-bg-dark,#232428);--spd-tip-text:var(--garage-tip-text-dark,#f3f4f6);--spd-tip-border:var(--garage-tip-border-dark,rgba(255,255,255,.08));
 }
@@ -1107,7 +1109,7 @@ i.spd-band{position:absolute;inset:0;border-start-end-radius:var(--garage-radius
 .spd.spd-glow:not(.dark *,.spd-dark *,.spd-dark){padding:var(--garage-panel-padding,16px);border-radius:var(--garage-radius,8px);background:var(--spd-surface)}
 @media (forced-colors:active){
 .spd{--garage-dim:1!important;--garage-tip-note:1!important}
-.spd,.spd-theme{--spd-part-1:Highlight!important;--spd-part-2:CanvasText!important;--spd-part-3:LinkText!important;--spd-other:GrayText!important;--spd-over:LinkText!important;--spd-over-deep:LinkText!important;--spd-over-warm:LinkText!important;--spd-over-high:LinkText!important;--spd-over-tip:LinkText!important;--spd-limit:CanvasText!important;--spd-hatch:GrayText!important;--spd-grid:GrayText!important;--spd-surface:Canvas!important;--spd-part-2-deep:CanvasText!important;--spd-part-2-low:CanvasText!important;--spd-part-2-high:CanvasText!important;--spd-part-2-tip:CanvasText!important;--spd-part-3-deep:LinkText!important;--spd-part-3-low:LinkText!important;--spd-part-3-high:LinkText!important;--spd-part-3-tip:LinkText!important;--spd-ramp-deep:Highlight!important;--spd-ramp-low:Highlight!important;--spd-ramp-high:Highlight!important;--spd-ramp-tip:Highlight!important;--spd-sheen-deep:Highlight!important;--spd-band-lit:Highlight!important;--spd-band-dither:Highlight!important;--spd-band-glow:Highlight!important;--spd-sheen-high:Highlight!important;--spd-sheen-tip:Highlight!important;--spd-glow-low:Highlight!important;--spd-glow-mid:Highlight!important;--spd-glow-high:Highlight!important;--spd-glow-hot:Highlight!important;--spd-text:CanvasText!important;--spd-text-muted:CanvasText!important;--spd-text-strong:CanvasText!important;--spd-tip-bg:Canvas!important;--spd-tip-text:CanvasText!important;--spd-tip-border:CanvasText!important}
+.spd,.spd-theme{--spd-part-1:Highlight!important;--spd-part-2:CanvasText!important;--spd-part-3:LinkText!important;--spd-other:GrayText!important;--spd-over:LinkText!important;--spd-over-deep:LinkText!important;--spd-over-warm:LinkText!important;--spd-over-high:LinkText!important;--spd-over-tip:LinkText!important;--spd-limit:CanvasText!important;--spd-hatch:GrayText!important;--spd-grid:GrayText!important;--spd-surface:Canvas!important;--spd-part-2-deep:CanvasText!important;--spd-part-2-low:CanvasText!important;--spd-part-2-high:CanvasText!important;--spd-part-2-tip:CanvasText!important;--spd-part-3-deep:LinkText!important;--spd-part-3-low:LinkText!important;--spd-part-3-high:LinkText!important;--spd-part-3-tip:LinkText!important;--spd-ramp-deep:Highlight!important;--spd-ramp-low:Highlight!important;--spd-ramp-high:Highlight!important;--spd-ramp-tip:Highlight!important;--spd-sheen-deep:Highlight!important;--spd-band-lit:Highlight!important;--spd-band-dither:Highlight!important;--spd-band-glow:Highlight!important;--spd-cap-hot:CanvasText!important;--spd-sheen-high:Highlight!important;--spd-sheen-tip:Highlight!important;--spd-glow-low:Highlight!important;--spd-glow-mid:Highlight!important;--spd-glow-high:Highlight!important;--spd-glow-hot:Highlight!important;--spd-text:CanvasText!important;--spd-text-muted:CanvasText!important;--spd-text-strong:CanvasText!important;--spd-tip-bg:Canvas!important;--spd-tip-text:CanvasText!important;--spd-tip-border:CanvasText!important}
 .spd{forced-color-adjust:none}
 .spd-fx,.spd-band,.spd-seg::before,.spd-seg::after{display:none}
 .spd-bar:has(.spd-fx) .spd-seg{opacity:1}

@@ -37,6 +37,7 @@ what they mean. Each chart is one `.tsx` file, React only, with zero dependencie
    | What one agent run cost, step by step and by model, against a budget | `spend-breakdown` |
    | Not a chart: who calls whom in a team of agents and tools, and which one waits for a person | `agent-map` |
    | What fills a model's context window, how many turns fit before older messages are summarised, and what can go | `context` |
+   | Not a chart: an answer your app's own model draws at run time, from the small JSON spec it writes | `answer` |
 
 3. Each chart's entry in llms-full.txt also says when to pick something else. If nothing fits, say so and answer
    with a table. Do not force a chart.
@@ -62,6 +63,17 @@ For follow-ups under an answer, use `suggestions` with `items` (`{ label, descri
 will be answered with one of these charts, set `chart` to its kind (`bar`, `stacked-bar`, `column`, `line`, `donut`,
 `scatter`, `sankey` or `box-plot`) so the reader sees which chart they will get. `layout` is `chips` under an answer,
 `cards` in an empty chat, `list` in a side panel. Three or four items read best; more than six, ask instead.
+
+## An answer the model draws at run time
+
+When the app's own model answers with numbers and the chart cannot be known ahead, use `answer`. On the server, give
+the model `answerPrompt(forms)` as its system prompt, or `answerTool` as a tool; `forms` names the charts you installed
+(`bar`, `column`, `stacked-bar`, `line`, `sparkline`, `donut`, `sankey`, `funnel`, `scatter`, `box-plot`,
+`grouped-box-plot`). In a client file, render `<Answer spec={reply} charts={{ bar: BarChart, line: LineChart }} />`:
+`spec` takes the object, a JSON string, or the reply's text; pass `status="streaming"` while the reply arrives, so
+nothing is drawn until the spec reads. It marks what the spec's `asked` names and
+draws its `limit`. A form with no chart handed in, or a spec that does not read, is drawn as a table, then as its
+sentence. When the app has the numbers, pass them as `data` and the model can leave `data` out of the spec.
 
 ## Installing
 

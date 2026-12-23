@@ -135,7 +135,7 @@ function cellPath(cells: readonly Cell[], size: number, at: (cell: Cell) => read
  * per colour step, brightness step and spark. `at` places a cell's top-left corner in the SVG.
  * In glow the lit cells bloom: `id` names their group, `blur` the chart's blur filter.
  */
-export function Cells({ look, role, cells, size, at, paint, id, blur, twinkle }: {
+export function Cells({ look, role, cells, size, at, paint, id, blur }: {
   look: "dither" | "glow";
   role: "lit" | "rest" | "over";
   cells: readonly Cell[];
@@ -144,15 +144,11 @@ export function Cells({ look, role, cells, size, at, paint, id, blur, twinkle }:
   paint: CellPaint;
   id?: string;
   blur?: string;
-  /** Glow: the hot cells are drawn in the ordinary colour of their place, each with a copy over it that twinkles at its own phase. */
-  twinkle?: boolean;
 }) {
   const glow = look === "glow";
   type G = { k: number; n: number; g: number; spark: number; lit: boolean; cells: Cell[] };
   const groups = new Map<string, G>();
-  const hot = glow && twinkle && id ? cells.filter((c) => c.lit && c.spark === 2) : [];
-  for (const c of cells) {
-    const cell = hot.includes(c) ? { ...c, spark: 0 } : c;
+  for (const cell of cells) {
     // gray steps its opacity finely; a lit cell's colour moves in tenths along the ramp; dither's blue moves in sixteenths, red in eighths
     const k = !glow ? 1 : cell.lit ? Math.round(cell.k * 10) / 10 : Math.round(cell.k * 20) / 20;
     const n = Math.round(cell.n * 10) / 10;
@@ -197,13 +193,7 @@ export function Cells({ look, role, cells, size, at, paint, id, blur, twinkle }:
     <>
       {draw(all.filter((g) => !g.lit))}
       {blur && <use href={`#${id}`} filter={`url(#${blur})`} style={{ opacity: paint.bloom }} />}
-      <g id={id}>
-        {draw(all.filter((g) => g.lit))}
-        {hot.map((c, i) => (
-          <path key={i} className="spd-twinkle" d={cellPath([c], size, at, true)}
-            style={{ fill: paint.hot, fillOpacity: opacity({ k: Math.round(c.k * 10) / 10, n: Math.round(c.n * 10) / 10, g: 0, spark: 2, lit: true, cells: [] }), animationDelay: `calc(var(--garage-duration-pulse, 1.1s) * ${-noise(c.a, c.c, 4).toFixed(2)})` }} />
-        ))}
-      </g>
+      <g id={id}>{draw(all.filter((g) => g.lit))}</g>
     </>
   );
 }
@@ -254,6 +244,8 @@ const paintOf = (j: number): CellPaint => {
     rampDeep: v("deep"), rampLow: v("low"), rampHigh: v("high"), rampTip: v("tip"), warm: v("high"), run: v("mid"), runHot: v("mid"), glowRun: v("high"), glowHot: v("high"), overRun: v("mid"), overHot: v("mid"),
   };
 };
+/** In glow, the share of the answer row's lit cells that twinkle, how many groups they start in, one after another across a beat, and how many beats each twinkles for. */
+const TWINKLE = { share: 1 / 10, phases: 8, beats: 3 };
 /** The colour a part's 2px cap takes when the part ends the bar. */
 const capOf = (j: number, glow: boolean) => (!glow ? `var(--spd-${rampOf(j).mid})` : j === 0 ? "var(--spd-glow-high)" : `var(--spd-${rampOf(j).high})`);
 
@@ -264,6 +256,9 @@ const capOf = (j: number, glow: boolean) => (!glow ? `var(--spd-${rampOf(j).mid}
  * part gets its own grid from its own edge, so the 2px gap between parts stays even. A part
  * too thin for a cell is drawn whole, and a solid 2px cap marks the total. In px along the track.
  * Pointed at, dither draws every cell of every part and the cap goes bright.
+ * In glow a few of the answer row's cells twinkle, picked by noise: a pale copy with its bloom over each, in groups
+ * that are each an SVG of their own, which the browser fades as one finished picture. They twinkle for a few beats
+ * and rest: anything that moves without end keeps the browser drawing frames for as long as the chart is in view.
  */
 function StackCells({ look, segs, w, seed, id, colour, named, on, twinkle }: {
   look: "dither" | "glow";
@@ -276,7 +271,7 @@ function StackCells({ look, segs, w, seed, id, colour, named, on, twinkle }: {
   named: (j: number) => boolean;
   /** Pointed at: the band of light runs over every part once. */
   on: boolean;
-  /** The answer's row: its hot cells twinkle in glow. */
+  /** The answer's row, once it is drawn: a few of its cells twinkle in glow. What lies past the budget holds still. */
   twinkle: boolean;
 }) {
   const h = 16;
@@ -289,7 +284,7 @@ function StackCells({ look, segs, w, seed, id, colour, named, on, twinkle }: {
   type G = { j: number; i: number; k: number; d: string };
   const groups: G[] = [];
   const whole: { j: number; k: number; x: number; len: number }[] = [];
-  const lit: { j: number; k: number; x: number; cells: Cell[]; size: number; at: (a: number) => number }[] = [];
+  const lit: { j: number; k: number; x: number; cells: Cell[]; size: number; step: number; at: (a: number) => number }[] = [];
   // the columns spread to fill the part, so the first starts at its start, the last ends at its end and every gap stays GAP
   const fit = (cells: readonly Cell[], size: number, len: number) => {
     let lo = Infinity, hi = -Infinity;
@@ -305,7 +300,7 @@ function StackCells({ look, segs, w, seed, id, colour, named, on, twinkle }: {
       const v = visualCells({ look, role: "lit", across: h, reach: s.len + LOOK[look].step / 2, seed: seed + 31 * s.j, dense: on && !glow ? Infinity : 1 });
       // in glow every cell of a part is lit: unlit cells at each part's start would blur where one part meets the next
       const cells = glow ? v.cells.map((c) => (c.lit ? c : { ...c, lit: true, n: noise(c.a, c.c, seed + s.j) })) : v.cells;
-      if (cols(cells) > 1) lit.push({ j: s.j, k: s.k, x: s.x, cells, size: v.size, at: fit(cells, v.size, s.len) });
+      if (cols(cells) > 1) lit.push({ j: s.j, k: s.k, x: s.x, cells, size: v.size, step: v.step, at: fit(cells, v.size, s.len) });
       else if (s.len > 0) whole.push(s);
       continue;
     }
@@ -332,6 +327,16 @@ function StackCells({ look, segs, w, seed, id, colour, named, on, twinkle }: {
     const at = fit(v.cells, v.size, s.len);
     return v.cells.length ? [{ role: "lit" as const, cells: v.cells, size: v.size, step: v.step, at: (c: Cell) => [s.x + at(c.a), c.c] as const }] : [];
   });
+  const twinkles = !glow || !twinkle ? [] : Array.from({ length: TWINKLE.phases }, (_, i) => lit.filter((p) => p.j !== OVER).flatMap((p) => {
+    const steps = new Map<number, Cell[]>();
+    for (const c of p.cells) {
+      const lane = Math.floor(c.c / p.step), col = c.a / p.step;
+      if (noise(lane + 41, col + 53, p.j) >= TWINKLE.share || Math.floor(noise(lane + 5, col + 11, p.j) * TWINKLE.phases) !== i) continue;
+      const k = Math.round(c.k * 10) / 10;
+      steps.set(k, [...(steps.get(k) ?? []), c]);
+    }
+    return [...steps].map(([k, cs]) => <path key={`${p.k} ${k}`} d={cellPath(cs, p.size, (c) => [p.x + p.at(c.a), c.c], true)} style={{ fillOpacity: `calc(${PAINT.base} + ${+(0.8 * k).toFixed(2)})` }} />);
+  }));
   return (
     <>
     <svg className={`spd-fx spd-fx-${look}`} width={w} height={h} aria-hidden="true">
@@ -340,13 +345,19 @@ function StackCells({ look, segs, w, seed, id, colour, named, on, twinkle }: {
           <feGaussianBlur stdDeviation="1.5" />
         </filter>
       )}
-      {lit.map((p) => <Cells key={p.k} look={look} role="lit" cells={p.cells} size={p.size} at={(c) => [p.x + p.at(c.a), c.c]} paint={paintOf(p.j)} id={`${id}-${p.k}`} blur={`${id}b`} twinkle={twinkle && p.j !== OVER} />)}
+      {lit.map((p) => <Cells key={p.k} look={look} role="lit" cells={p.cells} size={p.size} at={(c) => [p.x + p.at(c.a), c.c]} paint={paintOf(p.j)} id={`${id}-${p.k}`} blur={`${id}b`} />)}
       {groups.map((g) => (
         <path key={`${g.i} ${g.k}`} d={g.d} shapeRendering={glow ? undefined : "crispEdges"} style={{ fill: colour(g.j), fillOpacity: glow ? +(0.38 + 0.62 * g.k).toFixed(3) : undefined }} />
       ))}
       {whole.map((s) => <rect key={s.k} x={s.x} y={0} width={s.len} height={h} style={{ fill: colour(s.j) }} />)}
       {last && end >= GAP && <rect x={end - GAP} y={0} width={GAP} height={h} style={{ fill: cap }} />}
     </svg>
+    {twinkles.map((paths, i) => paths.length > 0 && (
+      <svg key={i} className="spd-fx spd-twinkle" width={w} height={h} aria-hidden="true" style={{ animationDelay: `calc(var(--garage-duration-pulse,1.1s) * ${i / TWINKLE.phases})`, animationIterationCount: TWINKLE.beats }}>
+        <g filter={`url(#${id}b)`} style={{ opacity: PAINT.bloom }}>{paths}</g>
+        {paths}
+      </svg>
+    ))}
     {band.length > 0 && (
       <svg className="spd-fx spd-band" width={end} height={h} aria-hidden="true">
         <LitCells look={look} parts={band} colour={glow ? "var(--spd-band-glow)" : "var(--spd-band-dither)"} over="var(--spd-band-glow)" id={`${id}k`} bloom="var(--spd-bloom)" />
@@ -929,7 +940,7 @@ export function SpendBreakdown({ steps = NONE, budget, models, defaultView = "st
                     <i className="spd-band" style={{ maskImage: `var(--spd-band-mask),linear-gradient(var(--spd-dir),${segs.slice(0, -1).map((s) => { const e = +at(s.b).toFixed(3); return `#000 0 calc(${e}% - ${s.trail}px),transparent 0 calc(${e}% + ${segs[segs.indexOf(s) + 1].lead}px),`; }).join("")}#000 0)`, maskComposite: "intersect" }} />
                   )}
                   {fx && runPx > 0 && (
-                    <StackCells look={fx} w={Math.round(runPx)} seed={seedOf(r.label)} id={`${uid}-${i}`} colour={colour} named={named} on={i === active} twinkle={isLast(i)}
+                    <StackCells look={fx} w={Math.round(runPx)} seed={seedOf(r.label)} id={`${uid}-${i}`} colour={colour} named={named} on={i === active} twinkle={isLast(i) && entered && !running}
                       segs={segs.map((s, k) => ({ j: s.j, k, x: (at(s.a) / 100) * runPx + s.lead, len: ((at(s.b) - at(s.a)) / 100) * runPx - s.lead - s.trail }))} />
                   )}
                 </span>
@@ -1014,7 +1025,7 @@ export const SPEND_BREAKDOWN_CSS = `
   --spd-limit:var(--garage-text,#374151);--spd-hatch:var(--garage-axis,#c4c8cf);--spd-grid:var(--garage-grid,#eceef1);--spd-surface:var(--garage-surface,#ffffff);
   --spd-part-2-deep:#065f52;--spd-part-2-low:#03806b;--spd-part-2-high:#2fb67a;--spd-part-2-tip:#d9f99d;--spd-part-3-deep:#4a1d55;--spd-part-3-low:#6d2f75;--spd-part-3-high:#c56cc0;--spd-part-3-tip:#f5c6ef;
   --spd-ramp-deep:var(--garage-ramp-deep,#4347c9);--spd-ramp-low:var(--garage-ramp-low,#3f52e0);--spd-ramp-high:var(--garage-ramp-high,#0369a1);--spd-ramp-tip:var(--garage-ramp-tip,#67e8f9);--spd-deep-bands:1;--spd-band-lit:#ffffff;--spd-band-dither:#172554;--spd-band-glow:#0e9fbf;--spd-cap-hot:#172554;--spd-sheen-deep:#3730a3;--spd-sheen-high:#22d3ee;--spd-sheen-tip:#cffafe;
-  --spd-glow-low:var(--garage-glow-low,#4a45d8);--spd-glow-mid:var(--garage-glow-mid,#5b5ef0);--spd-glow-high:var(--garage-glow-high,#0e9fbf);--spd-glow-hot:var(--garage-glow-hot,#1e1b4b);--spd-glow-base:.5;--spd-glow-floor:.7;--spd-glow-violet-floor:.7;--spd-glow-track:.2;
+  --spd-glow-low:var(--garage-glow-low,#4a45d8);--spd-glow-mid:var(--garage-glow-mid,#5b5ef0);--spd-glow-high:var(--garage-glow-high,#0e9fbf);--spd-glow-hot:var(--garage-glow-hot,#1e1b4b);--spd-twinkle:var(--spd-glow-high);--spd-glow-base:.5;--spd-glow-floor:.7;--spd-glow-violet-floor:.7;--spd-glow-track:.2;
   --spd-text:var(--garage-text,#374151);--spd-text-muted:var(--garage-text-muted,#6b7280);--spd-text-strong:var(--garage-text-strong,#111827);--spd-tip-bg:var(--garage-tip-bg,#ffffff);--spd-tip-text:var(--garage-tip-text,#111827);--spd-tip-border:var(--garage-tip-border,rgba(17,24,39,.1));
 }
 .spd{${litCss("spd")};--spd-grain:url("${GRAIN.mid}");--spd-grain-quiet:url("${GRAIN.quiet}");${swatchCss("solid")};--spd-x:1;--spd-dir:to right;position:relative;font-size:12px;font-weight:var(--garage-weight,400);line-height:16px;color:var(--spd-text);outline:var(--garage-ring,2px) solid transparent;outline-offset:var(--garage-ring-offset,2px);-webkit-tap-highlight-color:transparent}
@@ -1069,9 +1080,9 @@ i.spd-band{position:absolute;inset:0;border-start-end-radius:var(--garage-radius
 .spd-play .spd-run{animation:spd-grow var(--garage-duration-grow,.7s) var(--garage-ease-settle,cubic-bezier(.22,1,.36,1)) both}
 .spd-play.spd-running .spd-rows-step .spd-row:nth-last-child(2) .spd-run{animation:spd-grow var(--garage-duration-grow,.7s) var(--garage-ease-settle,cubic-bezier(.22,1,.36,1)) both,spd-pulse var(--garage-duration-pulse,1.1s) ease-in-out infinite alternate}
 @keyframes spd-pulse{from{opacity:var(--garage-pulse,.35)}to{opacity:1}}
-.spd-twinkle{animation:spd-twinkle var(--garage-duration-pulse,1.1s) ease-in-out infinite}
-.spd-away .spd-twinkle{animation-play-state:paused}
-@keyframes spd-twinkle{0%,100%{fill-opacity:.1}50%{fill-opacity:1}}
+.spd .spd-twinkle{pointer-events:none;opacity:0;fill:var(--spd-twinkle);animation:spd-twinkle var(--garage-duration-pulse,1.1s) ease}
+.spd-away .spd-twinkle{animation:none}
+@keyframes spd-twinkle{50%{opacity:1}}
 @keyframes spd-grow{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0 0 0 0)}}
 .spd-wait:dir(rtl) .spd-run{clip-path:inset(0 0 0 100%)}
 .spd-play:dir(rtl) .spd-run{animation-name:spd-grow-rtl}
@@ -1080,7 +1091,7 @@ i.spd-band{position:absolute;inset:0;border-start-end-radius:var(--garage-radius
   .spd-wait .spd-run,.spd-wait:dir(rtl) .spd-run{clip-path:none}
   .spd-play .spd-run,.spd-play:dir(rtl) .spd-run,.spd-play.spd-running .spd-rows-step .spd-row:nth-last-child(2) .spd-run{animation:none}
   .spd-bar,.spd-run,.spd-seg,.spd-fx,.spd-switch button{transition:none}
-  .spd-twinkle{animation:none}
+  .spd .spd-twinkle{display:none}
   .spd-band{display:none}
 }
 .spd-tip{position:absolute;z-index:2;bottom:calc(100% + var(--garage-tip-offset,12px));pointer-events:none;transform:translateX(calc(var(--spd-x) * -50%));
@@ -1102,14 +1113,14 @@ i.spd-band{position:absolute;inset:0;border-start-end-radius:var(--garage-radius
   --spd-limit:var(--garage-text-dark,#d1d5db);--spd-hatch:var(--garage-axis-dark,#4b5058);--spd-grid:var(--garage-grid-dark,#26282c);--spd-surface:var(--garage-surface-dark,#1a1b1e);
   --spd-part-2-deep:#0d5a4f;--spd-part-2-low:#10826f;--spd-part-2-high:#9be07a;--spd-part-2-tip:#e6fbb5;--spd-part-3-deep:#4a1f55;--spd-part-3-low:#743a77;--spd-part-3-high:#e08ad0;--spd-part-3-tip:#ffd6f3;
   --spd-ramp-deep:var(--garage-ramp-deep-dark,#3d46c2);--spd-ramp-low:var(--garage-ramp-low-dark,#4a5fe6);--spd-ramp-high:var(--garage-ramp-high-dark,#7fe0fa);--spd-ramp-tip:var(--garage-ramp-tip-dark,#d6f7ff);--spd-deep-bands:1.3;--spd-band-lit:#e6fbff;--spd-band-dither:#e6fbff;--spd-band-glow:#d6f7ff;--spd-cap-hot:#ffffff;--spd-sheen-deep:#2b318f;--spd-sheen-high:#7fe0fa;--spd-sheen-tip:#e6fbff;
-  --spd-glow-low:var(--garage-glow-low-dark,#3536a8);--spd-glow-mid:var(--garage-glow-mid-dark,#6d86f6);--spd-glow-high:var(--garage-glow-high-dark,#67d4f0);--spd-glow-hot:var(--garage-glow-hot-dark,#eaf6ff);--spd-glow-base:.28;--spd-glow-floor:.5;--spd-glow-violet-floor:.62;--spd-glow-track:.26;
+  --spd-glow-low:var(--garage-glow-low-dark,#3536a8);--spd-glow-mid:var(--garage-glow-mid-dark,#6d86f6);--spd-glow-high:var(--garage-glow-high-dark,#67d4f0);--spd-glow-hot:var(--garage-glow-hot-dark,#eaf6ff);--spd-twinkle:color-mix(in oklab,var(--spd-glow-high),#fff 85%);--spd-glow-base:.28;--spd-glow-floor:.5;--spd-glow-violet-floor:.62;--spd-glow-track:.26;
   --spd-text:var(--garage-text-dark,#d1d5db);--spd-text-muted:var(--garage-text-muted-dark,#9ca3af);--spd-text-strong:var(--garage-text-strong-dark,#f9fafb);--spd-tip-bg:var(--garage-tip-bg-dark,#232428);--spd-tip-text:var(--garage-tip-text-dark,#f3f4f6);--spd-tip-border:var(--garage-tip-border-dark,rgba(255,255,255,.08));
 }
 /* glow is light on dark: on a light page it takes the dark values and paints its own dark panel */
 .spd.spd-glow:not(.dark *,.spd-dark *,.spd-dark){padding:var(--garage-panel-padding,16px);border-radius:var(--garage-radius,8px);background:var(--spd-surface)}
 @media (forced-colors:active){
 .spd{--garage-dim:1!important;--garage-tip-note:1!important}
-.spd,.spd-theme{--spd-part-1:Highlight!important;--spd-part-2:CanvasText!important;--spd-part-3:LinkText!important;--spd-other:GrayText!important;--spd-over:LinkText!important;--spd-over-deep:LinkText!important;--spd-over-warm:LinkText!important;--spd-over-high:LinkText!important;--spd-over-tip:LinkText!important;--spd-limit:CanvasText!important;--spd-hatch:GrayText!important;--spd-grid:GrayText!important;--spd-surface:Canvas!important;--spd-part-2-deep:CanvasText!important;--spd-part-2-low:CanvasText!important;--spd-part-2-high:CanvasText!important;--spd-part-2-tip:CanvasText!important;--spd-part-3-deep:LinkText!important;--spd-part-3-low:LinkText!important;--spd-part-3-high:LinkText!important;--spd-part-3-tip:LinkText!important;--spd-ramp-deep:Highlight!important;--spd-ramp-low:Highlight!important;--spd-ramp-high:Highlight!important;--spd-ramp-tip:Highlight!important;--spd-sheen-deep:Highlight!important;--spd-band-lit:Highlight!important;--spd-band-dither:Highlight!important;--spd-band-glow:Highlight!important;--spd-cap-hot:CanvasText!important;--spd-sheen-high:Highlight!important;--spd-sheen-tip:Highlight!important;--spd-glow-low:Highlight!important;--spd-glow-mid:Highlight!important;--spd-glow-high:Highlight!important;--spd-glow-hot:Highlight!important;--spd-text:CanvasText!important;--spd-text-muted:CanvasText!important;--spd-text-strong:CanvasText!important;--spd-tip-bg:Canvas!important;--spd-tip-text:CanvasText!important;--spd-tip-border:CanvasText!important}
+.spd,.spd-theme{--spd-part-1:Highlight!important;--spd-part-2:CanvasText!important;--spd-part-3:LinkText!important;--spd-other:GrayText!important;--spd-over:LinkText!important;--spd-over-deep:LinkText!important;--spd-over-warm:LinkText!important;--spd-over-high:LinkText!important;--spd-over-tip:LinkText!important;--spd-limit:CanvasText!important;--spd-hatch:GrayText!important;--spd-grid:GrayText!important;--spd-surface:Canvas!important;--spd-part-2-deep:CanvasText!important;--spd-part-2-low:CanvasText!important;--spd-part-2-high:CanvasText!important;--spd-part-2-tip:CanvasText!important;--spd-part-3-deep:LinkText!important;--spd-part-3-low:LinkText!important;--spd-part-3-high:LinkText!important;--spd-part-3-tip:LinkText!important;--spd-ramp-deep:Highlight!important;--spd-ramp-low:Highlight!important;--spd-ramp-high:Highlight!important;--spd-ramp-tip:Highlight!important;--spd-sheen-deep:Highlight!important;--spd-band-lit:Highlight!important;--spd-band-dither:Highlight!important;--spd-band-glow:Highlight!important;--spd-cap-hot:CanvasText!important;--spd-sheen-high:Highlight!important;--spd-sheen-tip:Highlight!important;--spd-glow-low:Highlight!important;--spd-glow-mid:Highlight!important;--spd-glow-high:Highlight!important;--spd-glow-hot:Highlight!important;--spd-twinkle:Highlight!important;--spd-text:CanvasText!important;--spd-text-muted:CanvasText!important;--spd-text-strong:CanvasText!important;--spd-tip-bg:Canvas!important;--spd-tip-text:CanvasText!important;--spd-tip-border:CanvasText!important}
 .spd{forced-color-adjust:none}
 .spd-fx,.spd-band,.spd-seg::before,.spd-seg::after{display:none}
 .spd-bar:has(.spd-fx) .spd-seg{opacity:1}
